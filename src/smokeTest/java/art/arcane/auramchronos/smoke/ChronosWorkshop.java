@@ -14,12 +14,14 @@ import net.minecraft.world.item.alchemy.PotionUtils;
 import net.minecraft.world.item.alchemy.Potions;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.CampfireBlock;
+import net.minecraft.world.level.block.ChestBlock;
 import net.minecraft.world.level.block.HopperBlock;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.CampfireBlockEntity;
 import net.minecraft.world.level.block.entity.HopperBlockEntity;
 import net.minecraft.world.level.block.entity.ShulkerBoxBlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.ChestType;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -40,8 +42,11 @@ public final class ChronosWorkshop {
     public interface WrapperProbe {
         void chronosSmoke$outerVisit();
     }
-    private enum Row { OPEN, LOCKED, BLOCKED, FEEDING, EMPTY_STAND, BOTTLES, BREW, SMOKE, CAMPFIRE, TRAPPED, RACK }
+    private enum Row { OPEN, LOCKED, BLOCKED, FEEDING, EMPTY_STAND, BOTTLES, BREW, SMOKE, CAMPFIRE, TRAPPED, RACK, INLET }
     private record Station(Row row, BlockEntity machine, Container output, ItemEntity trapped) {}
+    private static boolean continuousInlet(BlockPos pos) {
+        return Math.floorMod(pos.getX(), 8) == 5;
+    }
     private record Saved(long position, String block, String data) {
         Saved(BlockEntity machine) {
             this(machine.getBlockPos().asLong(), machine.getBlockState().toString(), machine.saveWithoutMetadata().toString());
@@ -49,6 +54,7 @@ public final class ChronosWorkshop {
     }
     public static final class Cost {
         long calls, bodies, nanos, visits, bound;
+        private Pulls pulls;
         private Map<Long, List<Integer>> outer;
         private int attempts;
         private Map<Long, List<CampfireWindow.Decision>> predictions;
@@ -77,6 +83,26 @@ public final class ChronosWorkshop {
             if (sections == null) sections = new SectionProbe();
             return sections;
         }
+    }
+    public static final class Pulls {
+        private long moved, movedNanos, failed, failedNanos, otherHandler;
+
+        public void record(boolean paired, boolean transferred, long elapsed) {
+            if (!paired) otherHandler++;
+            else if (transferred) {
+                moved++;
+                movedNanos += elapsed;
+            } else {
+                failed++;
+                failedNanos += elapsed;
+            }
+        }
+    }
+
+    public static Pulls pulls(HopperBlockEntity hopper) {
+        if (!(hopper.getLevel() instanceof ServerLevel world)) return null;
+        var cost = cost(world, hopper);
+        return cost == null ? null : cost.pulls;
     }
     private final List<Station> stations = new ArrayList<>();
     final BarrelScan barrels = new BarrelScan();
@@ -172,6 +198,7 @@ public final class ChronosWorkshop {
             cost.predictions = null;
             cost.attempts = 0;
         }
+        if (measuring && rows.contains(Row.INLET)) costs.get(Row.INLET).pulls = new Pulls();
         initial = totals();
     }
 
@@ -213,9 +240,11 @@ public final class ChronosWorkshop {
     void reset(ServerLevel world, BlockPos origin) {
         for (var row : rows) {
             for (int index = 0; index < copies; index++) {
-                int pitch = rows.contains(Row.RACK) ? 44 : 40;
+                int pitch = rows.contains(Row.INLET) ? 48 : rows.contains(Row.RACK) ? 44 : 40;
                 var pos = origin.offset(7 - index % 8 * 2, 32 + row.ordinal() * 4 + index / 64 * pitch, index / 8 % 8 * 2 - 8);
-                for (var address : List.of(pos, pos.east(), pos.north())) {
+                var addresses = row == Row.INLET ? List.of(pos, pos.east(), pos.north(), pos.above(), pos.east().above())
+                        : List.of(pos, pos.east(), pos.north());
+                for (var address : addresses) {
                     if (world.getBlockEntity(address) instanceof Container container) container.clearContent();
                     else if (IDLE && world.getBlockEntity(address) instanceof CampfireBlockEntity fire) fire.clearContent();
                     world.removeBlock(address, false);
@@ -235,6 +264,14 @@ public final class ChronosWorkshop {
                     if (contents != null) contents.register(machine, row.name());
                     world.setBlockAndUpdate(pos.east(), Blocks.BARREL.defaultBlockState());
                     output = (Container) world.getBlockEntity(pos.east());
+                    if (row == Row.INLET) {
+                        var chest = Blocks.CHEST.defaultBlockState().setValue(ChestBlock.FACING, Direction.NORTH);
+                        world.setBlockAndUpdate(pos.above(), chest);
+                        world.setBlockAndUpdate(pos.east().above(), chest.setValue(ChestBlock.TYPE, ChestType.RIGHT));
+                        if (world.getBlockState(pos.above()).getValue(ChestBlock.TYPE) != ChestType.LEFT)
+                            throw new AssertionError("Unpaired intake at " + pos);
+                        if (continuousInlet(pos)) ((Container) world.getBlockEntity(pos.above())).setItem(0, new ItemStack(Items.CARROT, 64));
+                    }
                     if (row == Row.LOCKED || row == Row.TRAPPED)
                         world.setBlockAndUpdate(pos.north(), Blocks.REDSTONE_BLOCK.defaultBlockState());
                     if (row == Row.BLOCKED || row == Row.FEEDING)
@@ -292,6 +329,12 @@ public final class ChronosWorkshop {
             if (local != 24 && local != 64) continue;
             var pos = station.machine.getBlockPos();
             switch (station.row) {
+                case INLET -> {
+                    if (continuousInlet(pos)) continue;
+                    var source = (Container) world.getBlockEntity(local == 24 ? pos.above() : pos.east().above());
+                    if (!source.isEmpty()) throw new AssertionError("Intake still occupied at " + pos);
+                    source.setItem(26, new ItemStack(Items.CARROT, 4));
+                }
                 case RACK -> {
                     if (station.output != null && !station.machine.triggerEvent(ShulkerBoxBlockEntity.EVENT_SET_OPEN_COUNT,
                             local == 24 ? 1 : 0)) throw new AssertionError("Missing lid event");
