@@ -3,6 +3,7 @@ package art.arcane.auramchronos.smoke;
 import art.arcane.auramchronos.Chronos;
 import art.arcane.auramchronos.api.PredictionLane;
 import com.google.gson.Gson;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
@@ -40,6 +41,7 @@ import java.lang.management.ManagementFactory;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.List;
 import java.util.Random;
 import java.util.concurrent.CompletableFuture;
@@ -65,6 +67,9 @@ public final class ChronosLab {
     private final int mapInterval = Integer.getInteger("lab.mapInterval", 0);
     private final List<ExplorerProbe> previews = new ArrayList<>();
     private final String[] modes = System.getProperty("lab.modes", "off,observe").split(",");
+    private final java.util.BitSet stageWindows = new java.util.BitSet();
+    private EnumMap<Stage, StageCost> stages;
+    private Stage currentStage;
     private final HeldMapProbe heldMap = HeldMapProbe.create(modes.length, mapInterval);
     private final List<Base> bases = new ArrayList<>();
     private final List<ChronosVillage> villages = new ArrayList<>();
@@ -87,7 +92,43 @@ public final class ChronosLab {
     private record Sample(int step, int serverTick, boolean generation, boolean travel, long nanos, long ownerCpu, long processCpu, long ownerBytes, long gcMillis,
                           long usedHeap, long wallNanos, long intervalCpu, long interactionNanos,
                           long vanillaTickNanos, long sensorNanos, long sensorCpu, long intervalOwner, boolean closing,
-                          int nearbyPlayers) {}
+                          int nearbyPlayers, EnumMap<Stage, StageCost> stages) {}
+    public enum Stage { CHUNKS, ENTITIES, MACHINES, VILLAGER_BRAINS }
+    private static final class StageCost {
+        long calls, nanos, cpu;
+    }
+
+    private ChronosLab() {
+        String windows = System.getProperty("lab.stageWindows");
+        if (windows == null) return;
+        for (String value : windows.split(",", -1)) {
+            int index = Integer.parseInt(value);
+            if (index < 0 || index >= modes.length) throw new IllegalArgumentException("Unknown stage window " + index);
+            stageWindows.set(index);
+        }
+    }
+
+    public static void measure(ServerLevel world, Stage stage, Operation<Void> action, Object... arguments) {
+        var active = lab;
+        if (active == null || active.stages == null || !world.getServer().isSameThread()
+                || active.currentStage != (stage == Stage.VILLAGER_BRAINS ? Stage.ENTITIES : null)) {
+            action.call(arguments);
+            return;
+        }
+        var cost = active.stages.computeIfAbsent(stage, ignored -> new StageCost());
+        var parent = active.currentStage;
+        active.currentStage = stage;
+        long cpu = active.threads.getCurrentThreadCpuTime();
+        long start = System.nanoTime();
+        try {
+            action.call(arguments);
+        } finally {
+            cost.nanos += System.nanoTime() - start;
+            cost.cpu += active.threads.getCurrentThreadCpuTime() - cpu;
+            cost.calls++;
+            active.currentStage = parent;
+        }
+    }
     private long interaction, sensorNanos, sensorCpu;
     private boolean generation, travel;
     private final java.util.Set<Villager> observed = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
@@ -525,6 +566,7 @@ public final class ChronosLab {
             if (step == warmup && ChronosSaves.ENABLED) ChronosSaves.begin();
         }
         if (switchback != null && step >= warmup) switchback.select(server, step - warmup);
+        if (step >= warmup && stageWindows.get(phase)) stages = new EnumMap<>(Stage.class);
         gc = gcTime();
         cpu = process.getProcessCpuTime();
         bytes = threads.getCurrentThreadAllocatedBytes();
@@ -685,7 +727,8 @@ public final class ChronosLab {
                     process.getProcessCpuTime() - cpu, threads.getCurrentThreadAllocatedBytes() - bytes, gcTime() - gc,
                     Runtime.getRuntime().totalMemory() - Runtime.getRuntime().freeMemory(), wallNanos, intervalCpu, interaction,
                     server.tickTimes[server.getTickCount() % server.tickTimes.length], sensorNanos, sensorCpu, intervalOwner,
-                    !villages.isEmpty() && villages.get(0).closing(step - warmup), nearbyPlayers(server.overworld())));
+                    !villages.isEmpty() && villages.get(0).closing(step - warmup), nearbyPlayers(server.overworld()), stages));
+            stages = null;
             if (Boolean.getBoolean("lab.parity")) for (var base : bases) observe(server.overworld(), base);
             if (workshop != null) workshop.observe(step - warmup);
             if (heldMap != null) heldMap.observe(step - warmup);
