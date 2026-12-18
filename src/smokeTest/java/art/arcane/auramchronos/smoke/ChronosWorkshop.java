@@ -54,6 +54,7 @@ public final class ChronosWorkshop {
         }
     }
     private final List<Station> stations = new ArrayList<>();
+    final BarrelScan barrels = new BarrelScan();
     private final List<ItemEntity> drops = new ArrayList<>();
     private final Map<Row, Cost> costs = new EnumMap<>(Row.class);
     private final Map<BlockEntity, Cost> byMachine = new IdentityHashMap<>();
@@ -97,6 +98,7 @@ public final class ChronosWorkshop {
     }
 
     void clear(int phase) {
+        if (BarrelScan.ENABLED) barrels.clear();
         measuring = CENSUS || censusWindows.get(phase);
         for (var drop : drops) drop.discard();
         drops.clear();
@@ -107,6 +109,7 @@ public final class ChronosWorkshop {
     }
 
     void startMeasurement() {
+        if (BarrelScan.ENABLED) barrels.reset();
         for (var cost : costs.values()) {
             cost.calls = cost.nanos = 0;
             cost.joins = cost.lockedJoins = cost.lockedHits = cost.lockedNanos = 0;
@@ -189,6 +192,7 @@ public final class ChronosWorkshop {
                 }
                 ItemEntity trapped = row == Row.TRAPPED ? drop(world, pos, 64) : null;
                 stations.add(new Station(row, machine, output, trapped));
+                if (BarrelScan.ENABLED && row == Row.BLOCKED) barrels.register(machine, output);
                 if (measuring) byMachine.put(machine, costs.computeIfAbsent(row, ignored -> new Cost()));
                 if (measuring && trapped != null && index == 0) {
                     var cost = byMachine.get(machine);
@@ -268,6 +272,8 @@ public final class ChronosWorkshop {
     }
 
     Map<String, Object> result() {
+        if (BarrelScan.ENABLED) return Map.of("stations", stations.size(), "initial", initial, "completed", totals(),
+                "costs", costs, "events", events, "barrels", barrels.counts());
         return Map.of("stations", stations.size(), "initial", initial, "completed", totals(), "costs", costs, "events", events);
     }
 }

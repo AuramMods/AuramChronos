@@ -63,7 +63,8 @@ public final class ChronosLab {
     private final String[] modes = System.getProperty("lab.modes", "off,observe").split(",");
     private final List<Base> bases = new ArrayList<>();
     private final List<ChronosVillage> villages = new ArrayList<>();
-    private final ChronosWorkshop workshop = Integer.getInteger("lab.workshop", 0) > 0 ? new ChronosWorkshop(modes.length) : null;
+    private final ChronosWorkshop workshop = BarrelScan.ENABLED || Integer.getInteger("lab.workshop", 0) > 0
+            ? new ChronosWorkshop(modes.length) : null;
     private WorkshopSwitchback switchback;
     private final GroundRoutes groundRoutes = Boolean.getBoolean("lab.routes") ? new GroundRoutes() : null;
     private final List<String> states = new ArrayList<>();
@@ -571,6 +572,10 @@ public final class ChronosLab {
                 commands(server, "apply pickup", "apply bottles");
             }
             if (site.equals("workshop")) {
+                if (mode.equals("slots") && BarrelScan.ENABLED) {
+                    workshop.barrels.select(true);
+                    mode = "apply";
+                }
                 if (mode.equals("prior")) {
                     commands(server, "apply hopper", "capture " + capture);
                     runtime = Chronos.current(server.overworld(), Chronos.Site.HOPPER);

@@ -33,6 +33,10 @@ matched the dedicated and integrated machine observations. The worker
 replay also consumed item orders computed on one, two and four workers.
 These checks establish correctness for the recorded cases, not a speedup.
 
+The [blocked barrel comparison](https://github.com/AuramMods/Auram/blob/main/docs/CHRONOS_LAB.md#blocked-barrel-scan)
+uses `src/smokeTest` only. It tests direct slot traversal after Forge declines
+an insertion. There is no production `slots` mode or cached inventory result.
+
 1. **Phase 4, measure ordinary play.** Use the [moving player comparison](https://github.com/AuramMods/Auram/blob/main/docs/CHRONOS_LAB.md#moving-player-and-furnace-menus)
    for machine changes. Hopper pickup reuses the shape, not the entity search.
    Brewing stands reuse unchanged bottle flags, not the recipe decision.

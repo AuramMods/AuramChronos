@@ -11,8 +11,9 @@ import java.util.Map;
 final class WorkshopSwitchback {
     private static final int PERIOD = 19;
     private static final int[] ORDER = {0, 1, 3, 2};
-    private static final String[] ARMS = {"off", "prior", "apply0", "control"};
-    record Block(int lastStep, String arm, int serverTick, Map<?, Integer> completed) {}
+    private static final String[] ARMS = BarrelScan.ENABLED ? new String[]{"off", "apply0", "slots", "control"}
+            : new String[]{"off", "prior", "apply0", "control"};
+    record Block(int lastStep, String arm, int serverTick, Map<?, Integer> completed, BarrelScan.Counts barrels) {}
     final List<Block> blocks = new ArrayList<>();
     private final int row;
     private String arm;
@@ -32,10 +33,15 @@ final class WorkshopSwitchback {
         arm = ARMS[(row + ORDER[block % 4] + block / 4) % 4];
         Chronos.start(server, Chronos.Mode.OFF, 0);
         if (arm.equals("prior")) apply(server, "hopper");
-        if (arm.equals("apply0")) {
+        if (BarrelScan.ENABLED) ChronosLab.workshop().barrels.select(arm.equals("slots"));
+        if (reads()) {
             apply(server, "pickup");
             apply(server, "bottles");
         }
+    }
+
+    private boolean reads() {
+        return BarrelScan.ENABLED ? !arm.equals("off") : arm.equals("apply0");
     }
 
     private static void apply(MinecraftServer server, String site) {
@@ -47,14 +53,14 @@ final class WorkshopSwitchback {
 
     void verify(ServerLevel world, int step) {
         if (active(world, Chronos.Site.HOPPER) != arm.equals("prior")
-                || active(world, Chronos.Site.PICKUP) != arm.equals("apply0")
-                || active(world, Chronos.Site.BOTTLES) != arm.equals("apply0")) {
+                || active(world, Chronos.Site.PICKUP) != reads()
+                || active(world, Chronos.Site.BOTTLES) != reads()) {
             throw new AssertionError("Unexpected workshop sites in " + arm);
         }
         if ((step + 1) % PERIOD == 0) {
             var workshop = ChronosLab.workshop();
             blocks.add(new Block(step, arm, world.getServer().getTickCount(),
-                    workshop == null ? Map.of() : workshop.totals()));
+                    workshop == null ? Map.of() : workshop.totals(), BarrelScan.ENABLED ? workshop.barrels.counts() : null));
         }
     }
 
