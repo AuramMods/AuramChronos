@@ -24,6 +24,21 @@ public final class ChronosClient {
     private static final long WARMUP = Integer.getInteger("auram.smoke.titleWarmupSeconds", 0) * 1_000_000_000L;
     private static long firstTitleFrame;
     private static boolean opened, reopened;
+    private static boolean eastbound = true;
+
+    @SubscribeEvent
+    public static void fly(net.minecraftforge.client.event.MovementInputUpdateEvent event) {
+        if (!DistanceDemand.FLIGHT || !"chronos".equals(System.getProperty("auram.smoke")) || reopened) return;
+        var player = event.getEntity();
+        if (!Minecraft.getInstance().hasSingleplayerServer() || !player.getAbilities().flying || player.getY() < 145) return;
+        if (player.getX() > 424) eastbound = false;
+        if (player.getX() < 328) eastbound = true;
+        player.setYRot(eastbound ? -90 : 90);
+        player.setSprinting(true);
+        var input = event.getInput();
+        input.up = true;
+        input.forwardImpulse = 1;
+    }
 
     @SubscribeEvent
     public static void tick(TickEvent.ClientTickEvent event) {

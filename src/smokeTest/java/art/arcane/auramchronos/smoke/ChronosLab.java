@@ -539,6 +539,13 @@ public final class ChronosLab {
             for (var base : bases) exercise(world, base);
         }
         if (step < 0) return;
+        if (DistanceDemand.FLIGHT && phase == 0 && step == 0) {
+            var player = participant(server);
+            player.setGameMode(net.minecraft.world.level.GameType.CREATIVE);
+            player.getAbilities().flying = true;
+            player.onUpdateAbilities();
+            player.teleportTo(world, 328.5, 148, 8.5, -90, 0);
+        }
         if (observationStand != null) {
             var player = server.getPlayerList().getPlayers().get(0);
             if (player.level() != world || !player.blockPosition().equals(observationStand))
@@ -577,6 +584,12 @@ public final class ChronosLab {
             }
             if (step == warmup) sensorCalls = combats = journeys = 0;
             if (step == warmup && ChronosSaves.ENABLED) ChronosSaves.begin();
+            if (step == warmup && DistanceDemand.FLIGHT) DistanceDemand.begin();
+        }
+        if (DistanceDemand.FLIGHT && step >= warmup) {
+            var player = server.getPlayerList().getPlayers().get(0);
+            if (player.level() != world) throw new AssertionError("Flight left the overworld");
+            DistanceDemand.position(server.getTickCount(), player);
         }
         if (switchback != null && step >= warmup) switchback.select(server, step - warmup);
         if (step >= warmup && stageWindows.get(phase)) stages = new EnumMap<>(Stage.class);
@@ -740,6 +753,7 @@ public final class ChronosLab {
             return;
         }
         if (step >= warmup) {
+            if (DistanceDemand.FLIGHT) DistanceDemand.endTick();
             if (observer != null) {
                 if (searchDemand != null) searchDemand.end(observed);
                 demand.add(observer);
@@ -778,6 +792,7 @@ public final class ChronosLab {
             switchback = null;
         }
         if (ChronosSaves.ENABLED) ChronosSaves.finish(prefix);
+        if (DistanceDemand.FLIGHT) DistanceDemand.finish(prefix);
         if (heldMap != null) heldMap.finish(prefix);
         int smelts = completed(server.overworld());
         Files.write(Path.of(prefix + ".csv"), states);
