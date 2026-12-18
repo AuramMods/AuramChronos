@@ -22,7 +22,7 @@ import static art.arcane.auramchronos.Chronos.*;
 import static art.arcane.auramchronos.api.Operations.*;
 
 public final class MachineReads {
-    private record Read<Machine extends BlockEntity, Input>(Class<Machine> type, Block block,
+    record Read<Machine extends BlockEntity, Input>(Class<Machine> type, Block block,
             Function<Machine, Input> read) implements Binding<Machine, Input, Boolean> {
         public String reject(Machine machine) {
             return machine.isRemoved() || !machine.getBlockState().is(block) ? "machine" : null;

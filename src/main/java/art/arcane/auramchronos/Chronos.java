@@ -37,8 +37,14 @@ import java.util.UUID;
 @Mod.EventBusSubscriber(modid = AuramChronos.MOD_ID)
 public final class Chronos {
     public enum Site {
-        FURNACE, SMOKER, DETECTOR, HOPPER, ITEMS, LIVING, GROUND, POI, PICKUP, BOTTLES, FORAGE, EXPLORER, SURVEY;
-        boolean explicit() { return this == GROUND || this == POI || this == PICKUP || this == BOTTLES || this == FORAGE || this == EXPLORER || this == SURVEY; }
+        FURNACE, SMOKER, DETECTOR, HOPPER, ITEMS, LIVING, GROUND, POI, PICKUP, BOTTLES, FORAGE, EXPLORER, SURVEY,
+        CAMPFIRE, STANDBY;
+        boolean explicit() {
+            return switch (this) {
+                case FURNACE, SMOKER, DETECTOR, HOPPER, ITEMS, LIVING -> false;
+                default -> true;
+            };
+        }
     }
     public enum Mode { OFF, OBSERVE, SHADOW, APPLY }
     public record Span(int tick, long start, long end, String dimension, int chunkX, int chunkZ,
@@ -62,6 +68,7 @@ public final class Chronos {
     private final Operations catalog = new Operations();
     private final BlockBindings blocks = new BlockBindings(catalog);
     private final MachineReads reads = new MachineReads(this, catalog);
+    final IdleTickers idle = new IdleTickers(catalog);
 
     public MachineReads reads() { return reads; }
     Mode mode(Site site) { return modes.get(site); }

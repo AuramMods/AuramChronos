@@ -12,7 +12,10 @@ import net.minecraft.world.item.alchemy.PotionUtils;
 import net.minecraft.world.item.alchemy.Potions;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.BrewingStandBlock;
+import net.minecraft.world.level.block.CampfireBlock;
+import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.entity.BrewingStandBlockEntity;
+import net.minecraft.world.level.block.entity.CampfireBlockEntity;
 import net.minecraft.world.level.block.entity.HopperBlockEntity;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.common.capabilities.ForgeCapabilities;
@@ -63,10 +66,17 @@ public final class MachineReplay {
         var menu = (BrewingStandMenu) stand.createMenu(1, player.getInventory(), player);
         var handler = stand.getCapability(ForgeCapabilities.ITEM_HANDLER, Direction.EAST).orElseThrow(AssertionError::new);
         check(stand, menu, events, false);
+        if (ChronosWorkshop.IDLE) {
+            stand.setItem(4, new ItemStack(Items.BLAZE_POWDER));
+            check(stand, menu, events, false);
+            if (menu.getFuel() != 20) throw new AssertionError("Missed refuel");
+            check(stand, menu, events, false);
+        }
         for (int attempt = 0; attempt < 3; attempt++) {
             var potion = PotionUtils.setPotion(new ItemStack(Items.POTION), Potions.WATER);
             if (!handler.insertItem(0, potion, false).isEmpty()) throw new AssertionError("Missed bottle insert");
             check(stand, menu, events, true);
+            if (ChronosWorkshop.IDLE) check(stand, menu, events, true);
             if (attempt == 2) break;
             if (attempt == 0) stand.getItem(0).shrink(1);
             else if (handler.extractItem(0, 1, false).isEmpty()) throw new AssertionError("Missed bottle extract");
@@ -102,10 +112,47 @@ public final class MachineReplay {
     }
 
     private static void check(BrewingStandBlockEntity stand, BrewingStandMenu menu, List<String> events, boolean present) {
-        BrewingStandBlockEntity.serverTick(stand.getLevel(), stand.getBlockPos(), stand.getBlockState(), stand);
+        var ticker = stand.getBlockState().getTicker(stand.getLevel(), BlockEntityType.BREWING_STAND);
+        ticker.tick(stand.getLevel(), stand.getBlockPos(), stand.getBlockState(), stand);
         if (stand.getBlockState().getValue(BrewingStandBlock.HAS_BOTTLE[0]) != present || menu.getSlot(0).hasItem() != present)
             throw new AssertionError("Stale bottle flag or menu");
         events.add(menu.getBrewingTicks() + ":" + menu.getFuel() + ":" + AbstractContainerMenu.getRedstoneSignalFromContainer(stand)
                 + ":" + stand.getBlockState() + ":" + stand.saveWithoutMetadata());
+    }
+
+    static void campfires(ServerLevel world, BlockPos pos, List<String> events) {
+        for (var block : List.of(Blocks.CAMPFIRE, Blocks.SOUL_CAMPFIRE)) {
+            var lit = block.defaultBlockState();
+            world.setBlockAndUpdate(pos, lit);
+            var fire = (CampfireBlockEntity) world.getBlockEntity(pos);
+            var slots = fire.getItems();
+            check(fire, 0, events);
+            if (!fire.placeFood(null, new ItemStack(Items.BEEF), 200)) throw new AssertionError("Missing food");
+            check(fire, 1, events);
+            var food = slots.set(0, ItemStack.EMPTY);
+            check(fire, 1, events);
+            slots.set(0, food);
+            check(fire, 2, events);
+            check(fire, 3, events);
+            slots.set(0, ItemStack.EMPTY);
+            var saved = fire.saveWithoutMetadata();
+            world.removeBlock(pos, false);
+            world.setBlockAndUpdate(pos, lit.setValue(CampfireBlock.LIT, false));
+            var replacement = (CampfireBlockEntity) world.getBlockEntity(pos);
+            if (fire == replacement || !fire.isRemoved()) throw new AssertionError("Stale campfire");
+            replacement.load(saved);
+            check(replacement, 1, events);
+            check(replacement, 0, events);
+            check(replacement, 0, events);
+            world.removeBlock(pos, false);
+        }
+    }
+
+    private static void check(CampfireBlockEntity fire, int progress, List<String> events) {
+        var state = fire.getBlockState();
+        state.getTicker(fire.getLevel(), BlockEntityType.CAMPFIRE).tick(fire.getLevel(), fire.getBlockPos(), state, fire);
+        var data = fire.saveWithoutMetadata();
+        if (data.getIntArray("CookingTimes")[0] != progress) throw new AssertionError("Wrong progress " + data);
+        events.add("campfire:" + state + ":" + data);
     }
 }

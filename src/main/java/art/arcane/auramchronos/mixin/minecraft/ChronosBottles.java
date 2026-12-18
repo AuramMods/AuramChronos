@@ -1,6 +1,7 @@
 package art.arcane.auramchronos.mixin.minecraft;
 
 import art.arcane.auramchronos.Chronos;
+import art.arcane.auramchronos.IdleTickers;
 import art.arcane.auramchronos.MachineReads;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
@@ -12,9 +13,16 @@ import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 
 @Mixin(BrewingStandBlockEntity.class)
-abstract class ChronosBottles implements MachineReads.Bottles {
+abstract class ChronosBottles implements MachineReads.Bottles, IdleTickers.Stand {
     @Shadow private NonNullList<ItemStack> items;
     @Shadow private boolean[] lastPotionCount;
+    @Shadow private int brewTime;
+    @Shadow private int fuel;
+
+    @Override public IdleTickers.State auramchronos$standState() {
+        if (items.size() != 5) return IdleTickers.State.UNSUPPORTED;
+        return IdleTickers.brewing(brewTime, fuel, items.get(3) == ItemStack.EMPTY, this);
+    }
 
     @Override public MachineReads.Flags auramchronos$bottleFlags() {
         return MachineReads.Flags.read(!items.get(0).isEmpty(), !items.get(1).isEmpty(), !items.get(2).isEmpty(), lastPotionCount);

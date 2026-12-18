@@ -505,6 +505,8 @@ public final class ChronosLab {
             if (!stock && switchback == null) configure(server);
             if (step == warmup && Boolean.getBoolean("lab.machineReplay"))
                 MachineReplay.run(world, bases.get(0).pos.above(22), states);
+            if (step == warmup && Boolean.getBoolean("lab.idleReplay"))
+                MachineReplay.campfires(world, bases.get(0).pos.above(22), states);
             if (step == warmup && Boolean.getBoolean("lab.parity")) {
                 blockControls(world, bases.get(0).pos);
                 CookingReplay.run(world, bases.get(0).pos.above(20), states);
@@ -573,6 +575,11 @@ public final class ChronosLab {
             }
             if ((site.equals("forage") || site.equals("explorer")) && Boolean.getBoolean("lab.combined")) {
                 commands(server, "apply pickup", "apply bottles");
+            }
+            if (site.equals("idle")) {
+                commands(server, mode + " campfire", mode + " standby", "workers " + workers, "capture " + capture);
+                runtime = Chronos.current(server.overworld(), Chronos.Site.CAMPFIRE);
+                return;
             }
             if (site.equals("workshop")) {
                 if (mode.equals("slots") && BarrelScan.ENABLED) {

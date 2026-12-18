@@ -13,8 +13,10 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.item.alchemy.PotionUtils;
 import net.minecraft.world.item.alchemy.Potions;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.CampfireBlock;
 import net.minecraft.world.level.block.HopperBlock;
 import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.entity.CampfireBlockEntity;
 import net.minecraft.world.level.block.entity.HopperBlockEntity;
 
 import java.io.IOException;
@@ -37,7 +39,7 @@ public final class ChronosWorkshop {
         }
     }
     public static final class Cost {
-        long calls, nanos;
+        long calls, bodies, nanos;
         long joins, lockedJoins, lockedHits, lockedNanos, unlocks, tickedDrops, insideDrops;
         public void contact(boolean locked, boolean hit, long elapsed) {
             joins++;
@@ -63,6 +65,7 @@ public final class ChronosWorkshop {
     private Map<Row, Integer> initial = Map.of();
     private final int copies = Integer.getInteger("lab.workshop", 0);
     private static final boolean CENSUS = Boolean.getBoolean("lab.census");
+    static final boolean IDLE = "idle".equals(System.getProperty("lab.site"));
     private static final boolean SELECTIVE = System.getProperty("lab.censusWindows") != null;
     private final BitSet censusWindows = new BitSet();
     private boolean measuring;
@@ -92,6 +95,12 @@ public final class ChronosWorkshop {
         return workshop == null || !workshop.measuring ? null : workshop.byMachine.get(machine);
     }
 
+    public static void entered(BlockEntity machine) {
+        if (!IDLE || !(machine.getLevel() instanceof ServerLevel world)) return;
+        var cost = cost(world, machine);
+        if (cost != null) cost.bodies++;
+    }
+
     void probe(ServerLevel world, int tick) {
         var station = stations.get(tick % stations.size());
         var current = world.getBlockEntity(station.machine.getBlockPos());
@@ -115,7 +124,7 @@ public final class ChronosWorkshop {
         if (contents != null) contents.reset();
         if (BarrelScan.ENABLED) barrels.reset();
         for (var cost : costs.values()) {
-            cost.calls = cost.nanos = 0;
+            cost.calls = cost.bodies = cost.nanos = 0;
             cost.joins = cost.lockedJoins = cost.lockedHits = cost.lockedNanos = 0;
             cost.sections = null;
         }
@@ -163,12 +172,13 @@ public final class ChronosWorkshop {
                 var pos = origin.offset(7 - index % 8 * 2, 32 + row.ordinal() * 4 + index / 64 * 40, index / 8 % 8 * 2 - 8);
                 for (var address : List.of(pos, pos.east(), pos.north())) {
                     if (world.getBlockEntity(address) instanceof Container container) container.clearContent();
+                    else if (IDLE && world.getBlockEntity(address) instanceof CampfireBlockEntity fire) fire.clearContent();
                     world.removeBlock(address, false);
                 }
                 var state = switch (row) {
                     case EMPTY_STAND, BOTTLES, BREW -> Blocks.BREWING_STAND.defaultBlockState();
                     case SMOKE -> Blocks.SMOKER.defaultBlockState();
-                    case CAMPFIRE -> Blocks.CAMPFIRE.defaultBlockState();
+                    case CAMPFIRE -> Blocks.CAMPFIRE.defaultBlockState().setValue(CampfireBlock.LIT, !IDLE || index % 2 == 0);
                     default -> Blocks.HOPPER.defaultBlockState().setValue(HopperBlock.FACING, Direction.EAST);
                 };
                 world.setBlockAndUpdate(pos, state);
@@ -195,6 +205,8 @@ public final class ChronosWorkshop {
                     ((Container) machine).setItem(0, new ItemStack(Items.BEEF, 17));
                     ((Container) machine).setItem(1, new ItemStack(Items.COAL, 26));
                 }
+                if (IDLE && (row == Row.BOTTLES || row == Row.EMPTY_STAND))
+                    ((Container) machine).setItem(4, new ItemStack(Items.BLAZE_POWDER));
                 ItemEntity trapped = row == Row.TRAPPED ? drop(world, pos, 64) : null;
                 stations.add(new Station(row, machine, output, trapped));
                 if (BarrelScan.ENABLED && row == Row.BLOCKED) barrels.register(machine, output);
@@ -245,6 +257,13 @@ public final class ChronosWorkshop {
                 }
                 case BOTTLES -> ((Container) station.machine).setItem(0, local == 24 ? ItemStack.EMPTY :
                         PotionUtils.setPotion(new ItemStack(Items.POTION), Potions.WATER));
+                case CAMPFIRE -> {
+                    if (!IDLE || !station.machine.getBlockState().getValue(CampfireBlock.LIT)) continue;
+                    var fire = (CampfireBlockEntity) station.machine;
+                    if (local == 24) {
+                        if (!fire.placeFood(null, new ItemStack(Items.BEEF), 200)) throw new AssertionError("Missing food");
+                    } else world.setBlockAndUpdate(pos, fire.getBlockState().setValue(CampfireBlock.LIT, false));
+                }
                 default -> { }
             }
         }

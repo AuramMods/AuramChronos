@@ -19,6 +19,13 @@ sites. Workers compute from immutable inputs. The server thread validates each
 ready answer at the native call site and runs the synchronous path on a miss.
 No worker ticks a world or commits an inventory change.
 
+The source-only [idle body replay](https://github.com/AuramMods/Auram/blob/main/docs/CHRONOS_LAB.md#idle-body-replay)
+tests `/chronos apply campfire` and `/chronos apply standby`. Each guard reads
+the current state at every normal visit. It can omit an empty cooking loop,
+finished cooldown or quiet fully fueled brewing stand body. It never removes
+the visit, predicts a later wake or offloads a live ticker. Keep these sites
+off outside the lab. Global apply leaves them off.
+
 ## Continue development here
 
 Start in `src/main/java/art/arcane/auramchronos/`. The `api` package defines
