@@ -10,6 +10,7 @@
     "ChronosRequestProbe",
     "ChronosSearchProbe",
     "ChronosPoiProbe",
+    "ChronosRetryAccess",
     "ChronosWorkshopProbe",
     "ChronosDispatchProbe",
     "ChronosOrderProbe",
