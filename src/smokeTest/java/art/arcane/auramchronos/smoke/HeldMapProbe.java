@@ -16,12 +16,14 @@ import java.util.Arrays;
 import java.util.List;
 
 public final class HeldMapProbe {
-    private record Sample(int elapsed, int updates, int previews, long nanos, long ownerCpu, long ownerBytes, int colorsHash) {}
+    private record Sample(int elapsed, int updates, int previews, long nanos, long ownerCpu, long ownerBytes,
+                          int colorsHash, MapGeometry.Counts geometry) {}
     private record Result(String scale, int painted, List<Sample> samples) {}
 
     private final String[] scales;
     private final List<Sample> samples = new ArrayList<>();
     private MapItemSavedData data;
+    private MapGeometry geometry;
     private ServerPlayer holder;
     private ThreadMXBean threads;
     private String scale;
@@ -38,6 +40,9 @@ public final class HeldMapProbe {
             throw new IllegalArgumentException("lab.heldMap requires one scale (0..4) or none per phase");
         if (!Boolean.getBoolean("lab.interact") || mapInterval > 0)
             throw new IllegalArgumentException("Use held maps with integrated visits and no synthetic map interval");
+        if (MapGeometry.ENABLED && (System.getProperty("lab.mapGeometry").split(",", -1).length != phases
+                || Arrays.asList(scales).contains("none")))
+            throw new IllegalArgumentException("Use one geometry mode and a held map in each phase");
         return new HeldMapProbe(scales);
     }
 
@@ -50,6 +55,8 @@ public final class HeldMapProbe {
         var stack = MapItem.create(player.level(), player.getBlockX(), player.getBlockZ(), Byte.parseByte(scale), true, false);
         data = MapItem.getSavedData(stack, player.level());
         if (data == null || data.scale != Byte.parseByte(scale)) throw new AssertionError("Missing held map");
+        if (MapGeometry.ENABLED) geometry = new MapGeometry(player.level().getBiomeManager(), data.scale,
+                MapGeometry.Mode.valueOf(System.getProperty("lab.mapGeometry").split(",")[phase]));
         player.setItemInHand(InteractionHand.OFF_HAND, stack);
     }
 
@@ -65,7 +72,8 @@ public final class HeldMapProbe {
         long allocated = threads.getCurrentThreadAllocatedBytes();
         long owner = threads.getCurrentThreadCpuTime();
         long start = System.nanoTime();
-        original.run();
+        if (geometry == null) original.run();
+        else geometry.run(original);
         nanos += System.nanoTime() - start;
         cpu += threads.getCurrentThreadCpuTime() - owner;
         bytes += threads.getCurrentThreadAllocatedBytes() - allocated;
@@ -73,7 +81,8 @@ public final class HeldMapProbe {
     }
 
     void observe(int elapsed) {
-        samples.add(new Sample(elapsed, updates, previews, nanos, cpu, bytes, data == null ? 0 : Arrays.hashCode(data.colors)));
+        samples.add(new Sample(elapsed, updates, previews, nanos, cpu, bytes, data == null ? 0 : Arrays.hashCode(data.colors),
+                geometry == null ? null : geometry.observe(data.colors)));
         updates = previews = 0;
         nanos = cpu = bytes = 0;
     }
@@ -88,6 +97,8 @@ public final class HeldMapProbe {
         }
         holder = null;
         data = null;
+        if (geometry != null) geometry.finish(prefix);
+        geometry = null;
         Files.writeString(Path.of(prefix + "-held.json"), new Gson().toJson(new Result(scale, painted, samples)));
         samples.clear();
     }

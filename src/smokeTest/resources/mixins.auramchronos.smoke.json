@@ -12,6 +12,7 @@
     "ChronosSectionProbe",
     "ChronosSaveProbe",
     "ChronosMapProbe",
+    "ChronosGeometryProbe",
     "ChronosPackProbe"
   ],
   "client": [

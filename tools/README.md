@@ -97,3 +97,48 @@ The color hash helps locate changes but cannot prove pixel equality.
 
 The [first integrated replay](held-map.md) recorded 2,520 updates and no
 new previews. It also caught a 130 ms tick on the first scale 0 update.
+
+## Check repeated biome calculations
+
+Use the same `moving` array, `client_run` helper and stopped `world` as
+above. Run one hidden client at a time. All production sites stay off.
+`lab.mapGeometry` selects the smoke probe for each held map:
+
+- `NATIVE` records the block position and the biome coordinates vanilla chose.
+- `CHECK` also checks each repeated choice but leaves the calculation in place.
+- `MEMO` reuses the corner on an exact hit. It still reads the live biome
+  source at that point. It never caches a biome, color or map update.
+
+First compare every coordinate and every pixel on both scales:
+
+```bash
+geometry() { PYTHONPATH="$pack/scripts" python3 "$chrono/tools/map_geometry.py" "$@"; }
+client_run corners "${moving[@]}" modes=off,off,off,off,off,off \
+    heldMap=0,0,0,2,2,2 mapProof=true mapGeometry=NATIVE,CHECK,MEMO,NATIVE,CHECK,MEMO
+proof="$series/corners/minecraft"
+geometry "$proof"
+```
+
+Each `*-geometry.bin` holds one pair of big-endian packed positions per
+read, then 16,384 color bytes, for each tick in `*-held.json` order. The
+32 MiB per-window proof buffer fails on overflow. Shorten the window rather
+than dropping samples. Keep these files outside Git. The checker replays
+the table against the native positions, including collisions, then compares
+the other two streams byte for byte. Proof timings include recording costs.
+
+For a scale 0 timing screen, omit `mapProof`:
+
+```bash
+client_run timingA "${moving[@]}" modes=off,off,off,off,off,off,off,off,off \
+    heldMap=0,0,0,0,0,0,0,0,0 mapGeometry=NATIVE,MEMO,NATIVE,NATIVE,MEMO,NATIVE,NATIVE,MEMO,NATIVE
+geometry "$proof" "$series/timingA/minecraft"
+```
+
+The checker compares the loaded builds, settings, actions, per-tick demand,
+hit and collision counts and image hashes with the proof. Only the proof run
+checks raw pixels. Timing windows 0 to 2 warm both paths. Windows 3 and 8
+form one pair, 4 and 7 the other. Windows 5 and 6 give a second native pair.
+Reverse the scored pairs by swapping the modes at 3 and 4, and at 7 and 8.
+`savingsMs` is native minus memo per tick. `driftMs` is the absolute owner
+CPU difference between the two native pairs. Full tick statistics include
+travel and first use. See the [measured results](held-map.md#biome-geometry).

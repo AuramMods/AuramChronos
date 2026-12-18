@@ -78,13 +78,9 @@ in 95 of those stacks. Its `markColored` path included 63 samples in
 19 samples directly under the vanilla update and 13 under the color hook.
 These are inclusive samples. Nested frames overlap.
 
-Next, count repeated seed and exact block coordinate tuples at the vanilla
-biome calculation. The color hook offsets positions before the lookup.
-The explorer code assumes a fixed height and fractional offsets, so its
-answers cannot be substituted here. Compare a bounded inline geometry
-cache first. Only test a worker if enough uncached coordinates can be
-known before use. Keep every biome read, color hook and map change on the
-server thread. No production change follows from these samples alone.
+The color hook offsets positions before the lookup. Explorer preview code
+assumes a fixed height and fractional offsets. The [follow-up](#biome-geometry)
+therefore measured the actual block positions at `BiomeManager.getBiome`.
 
 ## Replay inputs
 
@@ -106,3 +102,105 @@ server thread. No production change follows from these samples alone.
 | Chronos 1.0.0 rebuild | `614e5c93dc946b6bdbb7c41122615e716d4366a9d2f71928cdb76dac748d9fc2` |
 | Smoke fixture | `b7886e9e98b15a8541e0ea887fe9faa165593b0051a3fc9d6431be40a2b035b0` |
 | `profiles/A/owner.jfr` | `15cbb2f536ff057eba18fa0fdeae21f0f73b8985ab87ca8f0b5b14aea8b36a7c` |
+
+## Biome geometry
+
+The [smoke comparison](README.md#check-repeated-biome-calculations) found
+no repeated positions **within** a tick. Almost all the repeats came on
+later ticks. Discarding a table at the end of each tick would lose every hit.
+
+Each window bound one table to a fresh held map and its exact vanilla
+`BiomeManager` with a fixed zoom seed. Its 16,384 slots use the low seven
+bits of each scaled horizontal coordinate. Each slot stores the full packed
+block position, including height, and one byte identifying the chosen corner.
+The arrays cost 144 KiB in every arm, including native. An empty slot or a
+different key takes the native path. On a hit the probe reconstructs the
+three quart coordinates and still calls the live biome source. It does not
+move the color hook, biome access or map writes off the server thread.
+
+Six windows ran in the order native, check, memo at scale 0 and then at
+scale 2. For each scale all three ordered input and output coordinate streams
+and all 420 images matched byte for byte. Replaying the native coordinates
+also reproduced every tick's hit and collision counts. Results per map:
+
+| Scale | Reads | Unique positions | Memo hits | Slot conflicts | Equip misses | Later misses | Later ticks with misses |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 0 | 444,281 | 16,341 | 427,940 | 0 | 15,741 | 600 | 12 |
+| 2 | 59,224 | 2,776 | 56,440 | 16 | 2,066 | 718 | 9 |
+
+At scale 2, eight previously seen positions missed after eviction. The
+other eight conflicts were first visits to occupied slots. At scale 0, 323
+of the 600 later misses occurred on travel ticks. At scale 2 the count was
+148 of 718. The fixture equips the map on its first update tick, so there
+is no earlier held-map request to dispatch. Even a perfect worker after
+equip could replace only 1.43 or 1.71 remaining calculations per tick on
+average. This is not a reason to submit worker jobs. The trace does not
+establish how often positions repeat on a long journey across new terrain.
+
+The instrumented proof had three ticks over 50 ms. Tick 141 took 182.530 ms
+on first equip, with 104.661 ms of map CPU. Ticks 1701 and 1702 took 74.713
+and 55.310 ms on the first two scale 2 updates. Tick 1701 recorded 4 ms of
+GC. None recorded generation. The proof is not a timing comparison.
+
+### Scale 0 timing screen
+
+One separate launch repeated scale 0 without the binary recorder. Each of
+the nine windows matched the proof's update counts, image hashes, travel,
+machine actions and menus. All 72 menus opened. No preview ran. The first
+three windows warmed native, memo and native. The table pools 840 measured
+ticks per pair. CPU and elapsed times are ms per tick. Full tick times are
+ms, with p99.9 equal to max at this sample size.
+
+| Windows | Path | Map CPU | Owner CPU | Elapsed | Full mean | p50 | p95 | p99 | Max | Slowest menu ms |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 3, 8 | Native | 0.575 | 4.384 | 4.455 | 4.036 | 3.836 | 6.143 | 9.170 | 17.944 | 52.374 |
+| 4, 7 | Memo | 0.407 | 4.190 | 4.239 | 3.784 | 3.525 | 5.597 | 6.843 | 27.196 | 103.278 |
+| 5, 6 | Native control | 0.578 | 4.296 | 4.370 | 3.918 | 3.585 | 5.691 | 8.462 | 17.997 | 52.782 |
+
+The map call used 0.168 ms less CPU with memo. The owner difference of
+0.193 ms exceeded the 0.100 ms screen and 0.087 ms between native pairs.
+But owner CPU fell from 5.114 to 3.653 ms between native windows 3 and 8.
+The maximum rose to 27.196 ms in the memo pair. Only 0.366 ms of that tick
+was in the map call. The slower menu was in a different window. A single
+launch cannot establish that either increase came from the cache.
+
+| Path | Process CPU ms/tick | Owner KiB/tick | Peak heap MiB | GC ms | TPS |
+|---|---:|---:|---:|---:|---:|
+| Native | 75.98 | 2,488 | 10,836 | 22 | 20.002 |
+| Memo | 86.75 | 2,494 | 10,834 | 28 | 20.000 |
+| Native control | 88.12 | 2,479 | 10,864 | 30 | 20.001 |
+
+Process CPU includes the client. No scored tick exceeded 50 ms. Two warmup
+windows did: first equip took 143.822 ms in window 0 and 54.750 ms in
+window 1. Map CPU was 97.818 and 29.268 ms. Neither tick recorded GC or
+generation. The cold run still missed the 100 ms target.
+
+Keep this in the smoke jar. Both paths include probe overhead and the same
+table allocation. Neither represents uninstrumented production. To assess a
+future inline change, reverse the scored pairs in another launch and repeat
+the original order in a third. Include an ordinary no-map control, changing
+heights, travel over new terrain, multiple maps and lifecycle checks before
+considering a production hook. The screen establishes no machine or worker
+speedup and does not address first-use latency.
+
+### Geometry replay inputs
+
+Same pack, Core, hardware, Java, settings and stopped seed as the [demand
+run](#replay-inputs). Both launches loaded 713 entries. The 15-second samples
+showed no competing game JVM. One-minute load ranged from 4.96 to 11.23 in
+proof and 5.16 to 10.21 in timing. No profiler ran. `ChronosMapProbe` and
+`ChronosGeometryProbe` applied to `MapItem` and `BiomeManager` respectively.
+
+- Chronos base `c5c5a1fd0e008956c3e845f7b5e42237342f8628`, `src/smokeTest`
+  tree `51304cafa6509bf7dc88298d37b643211f698a11`. All 149 production
+  archive entries matched the 1.0.0 release.
+- Local root `/private/tmp/chronos-4f.u9vlbqXk`. Raw `proof/minecraft` and
+  `A/minecraft`, plus each launch's `run.json`. Reports `proof-geometry.json`
+  and `A-geometry.json`. Reproduce with the commands in the [probe guide](README.md#check-repeated-biome-calculations).
+
+| Artifact | SHA-256 |
+|---|---|
+| Chronos 1.0.0 rebuild | `8ea4219a0cbdbb22f97defbd4a81758fc4da996cfaf85dd5e0745074db1c3a27` |
+| Smoke fixture | `65ee544118edf899c44383ec92e34d6a7d7719bcc78ab3143ecd6034bd177ac1` |
+| Scale 0 proof, each mode | `87687e67c67fc6f589e4a44a3b345c23adc1853584cdd9284971986ca9e378fe` |
+| Scale 2 proof, each mode | `83834880b1a3fa3879d3a3cacf9a7ab004f36396d9bda635d2235b3e38f0a700` |
