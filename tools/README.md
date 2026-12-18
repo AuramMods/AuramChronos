@@ -60,10 +60,40 @@ perf tree "$profile" --thread '^Server thread$' --per tick --focus 'EntityLookup
 Health and scoreboard predicates read live entities. The inclusive cost
 is not a budget for detached computation.
 
-For the next worker trial, record active play with new explorer maps.
+## Measure held maps separately from new previews
+
 `MapItem.update` on an existing map does not create a preview. Count new
 previews separately in the [replay](https://github.com/AuramMods/Auram/blob/main/docs/CHRONOS_LAB.md#explorer-map-previews).
 At the [lower-load median](https://github.com/AuramMods/Auram/blob/main/docs/CHRONOS_WORKSHOP.md#preview-repeat)
 of 0.470 ms saved per preview, even two previews per second at 20 TPS
 would save only 0.047 ms/tick on average. Test latency on the creation
 tick against zero workers. Do not project that saving onto idle ticks.
+
+Build both jars from this checkout. Use the [integrated lab helper](https://github.com/AuramMods/Auram/blob/main/docs/CHRONOS_LAB.md#ground-navigation)
+with a stopped, disposable `world` and an empty offhand. Run in Bash:
+
+```bash
+moving=(site=workshop interact=true areas=2 machines=2 villagers=0 drops=0
+        ticks=420 warmup=100 capture=0 stagger=true settled=true workshop=8)
+client_run held "${moving[@]}" modes=off,off,off,off,off,off,off,off,off \
+    heldMap=none,0,2,none,0,2,2,0,none
+PYTHONPATH="$pack/scripts" python3 "$chrono/tools/held_map.py" "$series/held/minecraft"
+```
+
+`lab.heldMap` takes a scale from 0 to 4 or `none` for each window. At the
+first measured visit the smoke fixture equips a fresh blank map or leaves
+the offhand empty. Normal inventory ticks paint it. The fixture never calls
+`update` or `renderBiomePreviewMap` to create demand. Don't use `lab.mapInterval`
+with this trial. The smoke probe times only the selected player's map and
+counts all server-thread preview entries during measured ticks. Neither
+probe ships in the production jar.
+
+The report checks player travel, furnace menu responses, workshop output
+and one native update per held tick. It shows the first call separately
+and includes it in the overall mean. `map.cpuMs`, `map.wallMs` and
+`map.ownerKiB` are per measured tick. `server.fullMs` is mean, p50, p95,
+p99, p99.9 and max. The server totals also include setup on the equip tick.
+The color hash helps locate changes but cannot prove pixel equality.
+
+The [first integrated replay](held-map.md) recorded 2,520 updates and no
+new previews. It also caught a 130 ms tick on the first scale 0 update.

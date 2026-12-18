@@ -49,6 +49,7 @@ public final class ChronosLab {
     private static final TicketType<Integer> BASE = TicketType.create("chronos_lab", Integer::compareTo);
     private static ChronosLab lab;
     static ChronosWorkshop workshop() { return lab == null ? null : lab.workshop; }
+    public static HeldMapProbe heldMap() { return lab == null ? null : lab.heldMap; }
     record Visit(int phase, String mode, int elapsed, BlockPos furnace) {}
     static volatile Visit visit;
     private final int areas = Integer.getInteger("lab.areas", 3);
@@ -61,6 +62,7 @@ public final class ChronosLab {
     private final int mapInterval = Integer.getInteger("lab.mapInterval", 0);
     private final List<ExplorerProbe> previews = new ArrayList<>();
     private final String[] modes = System.getProperty("lab.modes", "off,observe").split(",");
+    private final HeldMapProbe heldMap = HeldMapProbe.create(modes.length, mapInterval);
     private final List<Base> bases = new ArrayList<>();
     private final List<ChronosVillage> villages = new ArrayList<>();
     private final ChronosWorkshop workshop = BarrelScan.ENABLED || Integer.getInteger("lab.workshop", 0) > 0
@@ -534,6 +536,7 @@ public final class ChronosLab {
             if (step >= warmup) previews.add(preview);
         }
         if (!server.isDedicatedServer() && Boolean.getBoolean("lab.interact")) travel(server);
+        if (heldMap != null && step == warmup) heldMap.equip(phase, participant(server), threads);
         sensorNanos = sensorCpu = 0;
         for (var base : bases) exercise(world, base);
         if (workshop != null) workshop.change(world, step - warmup);
@@ -651,6 +654,7 @@ public final class ChronosLab {
                     !villages.isEmpty() && villages.get(0).closing(step - warmup), nearbyPlayers(server.overworld())));
             if (Boolean.getBoolean("lab.parity")) for (var base : bases) observe(server.overworld(), base);
             if (workshop != null) workshop.observe(step - warmup);
+            if (heldMap != null) heldMap.observe(step - warmup);
             if (switchback != null) switchback.verify(server.overworld(), step - warmup);
         }
         if (++step < warmup + ticks) return;
@@ -666,6 +670,7 @@ public final class ChronosLab {
             switchback = null;
         }
         if (ChronosSaves.ENABLED) ChronosSaves.finish(prefix);
+        if (heldMap != null) heldMap.finish(prefix);
         int smelts = completed(server.overworld());
         Files.write(Path.of(prefix + ".csv"), states);
         Files.writeString(Path.of(prefix + "-ticks.json"), new Gson().toJson(samples));
