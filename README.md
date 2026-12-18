@@ -37,7 +37,8 @@ The [blocked barrel comparison](https://github.com/AuramMods/Auram/blob/main/doc
 uses `src/smokeTest` only. It tests direct slot traversal after Forge declines
 an insertion. There is no production `slots` mode or cached inventory result.
 
-1. **Phase 4, measure ordinary play.** Use the [moving player comparison](https://github.com/AuramMods/Auram/blob/main/docs/CHRONOS_LAB.md#moving-player-and-furnace-menus)
+1. **Phase 4, measure ordinary play.** [Check server profiles for candidate work](tools/README.md)
+   before adding a worker. Use the [moving player comparison](https://github.com/AuramMods/Auram/blob/main/docs/CHRONOS_LAB.md#moving-player-and-furnace-menus)
    for machine changes. Hopper pickup reuses the shape, not the entity search.
    Brewing stands reuse unchanged bottle flags, not the recipe decision.
    For worker changes, first measure how often a costly, independent operation
