@@ -36,6 +36,9 @@ public final class ChronosWorkshop {
     public interface BoundProbe {
         BlockEntity chronosSmoke$machine();
     }
+    public interface WrapperProbe {
+        void chronosSmoke$outerVisit();
+    }
     private enum Row { OPEN, LOCKED, BLOCKED, FEEDING, EMPTY_STAND, BOTTLES, BREW, SMOKE, CAMPFIRE, TRAPPED }
     private record Station(Row row, BlockEntity machine, Container output, ItemEntity trapped) {}
     private record Saved(long position, String block, String data) {
@@ -45,6 +48,7 @@ public final class ChronosWorkshop {
     }
     public static final class Cost {
         long calls, bodies, nanos, visits, bound;
+        private Map<Long, List<Integer>> outer;
         private int attempts;
         private Map<Long, List<CampfireWindow.Decision>> predictions;
 
@@ -127,6 +131,14 @@ public final class ChronosWorkshop {
         else cost.visits++;
     }
 
+    public static void outer(BlockEntity machine) {
+        if (!(machine.getLevel() instanceof ServerLevel world)) return;
+        var cost = cost(world, machine);
+        if (cost == null) return;
+        if (cost.outer == null) cost.outer = new java.util.LinkedHashMap<>();
+        cost.outer.computeIfAbsent(machine.getBlockPos().asLong(), ignored -> new ArrayList<>()).add(world.getServer().getTickCount());
+    }
+
     void probe(ServerLevel world, int tick) {
         var station = stations.get(tick % stations.size());
         var current = world.getBlockEntity(station.machine.getBlockPos());
@@ -151,6 +163,8 @@ public final class ChronosWorkshop {
         if (BarrelScan.ENABLED) barrels.reset();
         for (var cost : costs.values()) {
             cost.calls = cost.bodies = cost.nanos = 0;
+            cost.visits = cost.bound = 0;
+            cost.outer = null;
             cost.joins = cost.lockedJoins = cost.lockedHits = cost.lockedNanos = 0;
             cost.sections = null;
             cost.predictions = null;

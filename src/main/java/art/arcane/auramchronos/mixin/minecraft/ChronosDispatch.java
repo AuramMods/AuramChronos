@@ -4,14 +4,24 @@ import art.arcane.auramchronos.MachineDispatch;
 import com.llamalad7.mixinextras.injector.v2.WrapWithCondition;
 import net.minecraft.world.level.block.entity.TickingBlockEntity;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(targets = "net.minecraft.world.level.chunk.LevelChunk$RebindableTickingBlockEntityWrapper")
 abstract class ChronosDispatch {
+    @Shadow private TickingBlockEntity ticker;
+
+    @Inject(method = "rebind", at = @At("HEAD"))
+    private void auramchronos$rebind(CallbackInfo info) {
+        if (MachineDispatch.SLEEP && ticker instanceof MachineDispatch.Source source) source.auramchronos$wake();
+    }
+
     @WrapWithCondition(method = "tick", at = @At(value = "INVOKE",
             target = "Lnet/minecraft/world/level/block/entity/TickingBlockEntity;tick()V"))
     private boolean auramchronos$dispatch(TickingBlockEntity current) {
         return !MachineDispatch.ENABLED || !(current instanceof MachineDispatch.Source source)
-                || !source.auramchronos$skipBoundTick();
+                || !source.auramchronos$skipBoundTick(this);
     }
 }

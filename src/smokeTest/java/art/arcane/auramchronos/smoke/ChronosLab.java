@@ -512,6 +512,8 @@ public final class ChronosLab {
                 MachineReplay.campfires(world, bases.get(0).pos.above(22), states);
             if (step == warmup && ChronosWorkshop.DISPATCH && Boolean.getBoolean("lab.idleReplay"))
                 MachineReplay.dispatch(world, bases.get(0).pos.above(23), states);
+            if (step == warmup && Boolean.getBoolean("lab.orderReplay"))
+                new OrderReplay(world, bases.get(0).pos.above(24), states);
             if (step == warmup && Boolean.getBoolean("lab.parity")) {
                 blockControls(world, bases.get(0).pos);
                 CookingReplay.run(world, bases.get(0).pos.above(20), states);
@@ -582,6 +584,8 @@ public final class ChronosLab {
                 commands(server, "apply pickup", "apply bottles");
             }
             if (site.equals("idle")) {
+                if (mode.equals("bound")) mode = "apply";
+                else if (Boolean.getBoolean("lab.park") && !mode.equals("inline")) commands(server, mode + " sleep");
                 if (ChronosWorkshop.DISPATCH && !mode.equals("inline")) commands(server, mode + " dispatch");
                 if (mode.equals("inline")) mode = "apply";
                 commands(server, mode + " campfire", mode + " standby", "workers " + workers, "capture " + capture);

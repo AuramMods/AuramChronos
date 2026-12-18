@@ -38,7 +38,7 @@ import java.util.UUID;
 public final class Chronos {
     public enum Site {
         FURNACE, SMOKER, DETECTOR, HOPPER, ITEMS, LIVING, GROUND, POI, PICKUP, BOTTLES, FORAGE, EXPLORER, SURVEY,
-        CAMPFIRE, STANDBY, DISPATCH;
+        CAMPFIRE, STANDBY, DISPATCH, SLEEP;
         boolean explicit() {
             return switch (this) {
                 case FURNACE, SMOKER, DETECTOR, HOPPER, ITEMS, LIVING -> false;
@@ -69,6 +69,7 @@ public final class Chronos {
     private final BlockBindings blocks = new BlockBindings(catalog);
     private final MachineReads reads = new MachineReads(this, catalog);
     final IdleTickers idle = new IdleTickers(catalog);
+    final TickOrder.Counts sleepCounts = new TickOrder.Counts();
 
     public MachineReads reads() { return reads; }
     Mode mode(Site site) { return modes.get(site); }
@@ -346,6 +347,7 @@ public final class Chronos {
                 "terrain", ground == null ? Map.of() : ground.snapshot()));
         if (poi != null) result.put("poi", poi.snapshot());
         if (forage != null) result.put("forage", forage.snapshot());
+        if (mode(Site.SLEEP) != Mode.OFF) result.put("sleep", sleepCounts.snapshot());
         return result;
     }
 
@@ -393,6 +395,7 @@ public final class Chronos {
                 + " capture=" + spans.size() + "/" + limit + " dropped=" + dropped + " item orders=" + item.outcomes
                 + (navigation == null ? "" : " ground=" + stats.get(Site.GROUND).outcomes)
                 + (poi == null ? "" : " poi=" + poi.snapshot())
+                + (mode(Site.SLEEP) == Mode.OFF ? "" : " sleep=" + sleepCounts.snapshot())
                 + " memo=" + memo + " burst=" + burst + (ground == null ? "" : " terrain=" + ground.status());
     }
 

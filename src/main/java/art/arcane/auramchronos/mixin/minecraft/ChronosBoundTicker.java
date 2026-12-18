@@ -24,7 +24,9 @@ abstract class ChronosBoundTicker implements MachineDispatch.Source {
         auramchronos$chunk = chunk;
     }
 
-    @Override public boolean auramchronos$skipBoundTick() {
-        return !loggedInvalidBlockState && MachineDispatch.skip(auramchronos$chunk, blockEntity, ticker);
+    @Override public boolean auramchronos$skipBoundTick(Object wrapper) {
+        return !loggedInvalidBlockState && MachineDispatch.skip(auramchronos$chunk, blockEntity, ticker, wrapper);
     }
+
+    @Override public void auramchronos$wake() { MachineDispatch.wake(blockEntity); }
 }

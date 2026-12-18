@@ -4,24 +4,36 @@ import art.arcane.auramchronos.mixin.minecraft.ChronosTimings;
 import net.minecraft.core.NonNullList;
 import net.minecraft.util.profiling.InactiveProfiler;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntityTicker;
+import net.minecraft.world.level.block.entity.CampfireBlockEntity;
+import net.minecraft.world.level.block.entity.TickingBlockEntity;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraftforge.server.timings.TimeTracker;
 
 import java.util.Arrays;
+import java.util.Iterator;
+import java.util.List;
 
 import static art.arcane.auramchronos.Chronos.*;
 
 public final class MachineDispatch {
     public static final boolean ENABLED = Boolean.getBoolean("auramchronos.dispatch");
+    public static final boolean SLEEP = ENABLED && Boolean.getBoolean("auramchronos.sleep");
+
+    public interface Order {
+        List<TickingBlockEntity> auramchronos$order();
+    }
 
     public interface Source {
-        boolean auramchronos$skipBoundTick();
+        boolean auramchronos$skipBoundTick(Object wrapper);
+        void auramchronos$wake();
     }
 
     static final class Slots extends NonNullList<ItemStack> {
         private Object epoch, binding;
+        private final TickOrder.Wake wake = new TickOrder.Wake();
 
         Slots() {
             super(Arrays.asList(ItemStack.EMPTY, ItemStack.EMPTY, ItemStack.EMPTY, ItemStack.EMPTY), ItemStack.EMPTY);
@@ -38,6 +50,7 @@ public final class MachineDispatch {
 
         @Override public ItemStack set(int index, ItemStack stack) {
             epoch = binding = null;
+            wake.wake(true);
             return super.set(index, stack);
         }
     }
@@ -48,13 +61,33 @@ public final class MachineDispatch {
         return new Slots();
     }
 
-    public static boolean skip(LevelChunk chunk, BlockEntity machine, BlockEntityTicker<?> ticker) {
+    public static void wake(Object machine) {
+        if (machine.getClass() == CampfireBlockEntity.class && ((CampfireBlockEntity) machine).getItems() instanceof Slots slots)
+            slots.wake.wake(false);
+    }
+
+    private static boolean observed(Level world) {
+        return world.getProfiler() != InactiveProfiler.INSTANCE
+                || ((ChronosTimings) TimeTracker.BLOCK_ENTITY_UPDATE).auramchronos$tracking();
+    }
+
+    private static Chronos scheduler(Level world) {
+        var runtime = Chronos.current(world, Site.SLEEP);
+        return runtime != null && runtime.mode(Site.SLEEP) == Mode.APPLY && runtime.mode(Site.DISPATCH) == Mode.APPLY
+                && runtime.mode(Site.CAMPFIRE) == Mode.APPLY && !observed(world) ? runtime : null;
+    }
+
+    public static Iterator<TickingBlockEntity> pass(Level world, TickOrder<TickingBlockEntity> order) {
+        var runtime = scheduler(world);
+        return order.pass(runtime == null ? null : runtime.sleepCounts, () -> scheduler(world) == runtime);
+    }
+
+    public static boolean skip(LevelChunk chunk, BlockEntity machine, BlockEntityTicker<?> ticker, Object wrapper) {
         if (!(ticker instanceof IdleTickers.Guard<?> guard)) return false;
         var world = chunk.getLevel();
         var runtime = Chronos.current(world, Site.DISPATCH);
         if (runtime == null || runtime.mode(guard.site()) != runtime.mode(Site.DISPATCH)
-                || machine.getLevel() != world || world.getProfiler() != InactiveProfiler.INSTANCE
-                || ((ChronosTimings) TimeTracker.BLOCK_ENTITY_UPDATE).auramchronos$tracking()) return false;
+                || machine.getLevel() != world || observed(world)) return false;
         long start = runtime.capturing() ? System.nanoTime() : 0;
         String operation = guard.quietOperation(runtime.idle, machine);
         if (operation == null) return false;
@@ -62,6 +95,11 @@ public final class MachineDispatch {
         var state = chunk.getBlockState(pos);
         if (state != machine.getBlockState() || !machine.getType().isValid(state)) return false;
         boolean apply = runtime.mode(Site.DISPATCH) == Mode.APPLY;
+        if (SLEEP && apply && machine instanceof CampfireBlockEntity fire && fire.getItems() instanceof Slots slots
+                && runtime.mode(Site.SLEEP) == Mode.APPLY && ((Order) world).auramchronos$order() instanceof TickOrder<?> order
+                && order.park(wrapper, runtime.sleepCounts, slots.wake) && start != 0) {
+            runtime.record(world, pos, machine, Site.SLEEP, start, System.nanoTime(), 1, operation, "QUIET", "parked");
+        }
         if (start != 0) runtime.record(world, pos, machine, Site.DISPATCH, start, System.nanoTime(), 1,
                 operation, "QUIET", apply ? "dispatch-skipped" : "would-skip");
         return apply;

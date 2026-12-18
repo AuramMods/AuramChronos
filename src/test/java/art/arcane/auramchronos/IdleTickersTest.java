@@ -42,5 +42,6 @@ public class IdleTickersTest {
         assertTrue(Chronos.Site.CAMPFIRE.explicit());
         assertTrue(Chronos.Site.STANDBY.explicit());
         assertTrue(Chronos.Site.DISPATCH.explicit());
+        assertTrue(Chronos.Site.SLEEP.explicit());
     }
 }
