@@ -142,3 +142,11 @@ Reverse the scored pairs by swapping the modes at 3 and 4, and at 7 and 8.
 `savingsMs` is native minus memo per tick. `driftMs` is the absolute owner
 CPU difference between the two native pairs. Full tick statistics include
 travel and first use. See the [measured results](held-map.md#biome-geometry).
+
+## Check a hopper's own inventory
+
+[Hopper contents](hopper-contents.md) compares the native emptiness test
+with a loop over the same live slots. This is a separate question from
+whether a hopper can insert into a blocked barrel. Neither change ships
+in the production jar. Use the [replay checker](hopper_contents.py) to
+compare a timing run with a traced proof.

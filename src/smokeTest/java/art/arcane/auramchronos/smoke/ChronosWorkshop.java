@@ -55,6 +55,7 @@ public final class ChronosWorkshop {
     }
     private final List<Station> stations = new ArrayList<>();
     final BarrelScan barrels = new BarrelScan();
+    final HopperContents contents;
     private final List<ItemEntity> drops = new ArrayList<>();
     private final Map<Row, Cost> costs = new EnumMap<>(Row.class);
     private final Map<BlockEntity, Cost> byMachine = new IdentityHashMap<>();
@@ -70,6 +71,7 @@ public final class ChronosWorkshop {
     private final EnumSet<Row> rows = EnumSet.noneOf(Row.class);
 
     ChronosWorkshop(int windows) {
+        contents = HopperContents.ENABLED ? new HopperContents(windows) : null;
         if (copies < 1 || copies > 256) throw new IllegalArgumentException("lab.workshop must be 1..256");
         if (SELECTIVE) {
             if (CENSUS) throw new IllegalArgumentException("Choose census or censusWindows");
@@ -98,6 +100,7 @@ public final class ChronosWorkshop {
     }
 
     void clear(int phase) {
+        if (contents != null) contents.begin(phase);
         if (BarrelScan.ENABLED) barrels.clear();
         measuring = CENSUS || censusWindows.get(phase);
         for (var drop : drops) drop.discard();
@@ -109,6 +112,7 @@ public final class ChronosWorkshop {
     }
 
     void startMeasurement() {
+        if (contents != null) contents.reset();
         if (BarrelScan.ENABLED) barrels.reset();
         for (var cost : costs.values()) {
             cost.calls = cost.nanos = 0;
@@ -171,6 +175,7 @@ public final class ChronosWorkshop {
                 var machine = world.getBlockEntity(pos);
                 Container output = null;
                 if (state.is(Blocks.HOPPER)) {
+                    if (contents != null) contents.register(machine, row.name());
                     world.setBlockAndUpdate(pos.east(), Blocks.BARREL.defaultBlockState());
                     output = (Container) world.getBlockEntity(pos.east());
                     if (row == Row.LOCKED || row == Row.TRAPPED)
@@ -272,8 +277,10 @@ public final class ChronosWorkshop {
     }
 
     Map<String, Object> result() {
-        if (BarrelScan.ENABLED) return Map.of("stations", stations.size(), "initial", initial, "completed", totals(),
-                "costs", costs, "events", events, "barrels", barrels.counts());
-        return Map.of("stations", stations.size(), "initial", initial, "completed", totals(), "costs", costs, "events", events);
+        Map<String, Object> result = new java.util.LinkedHashMap<>(Map.of("stations", stations.size(),
+                "initial", initial, "completed", totals(), "costs", costs, "events", events));
+        if (BarrelScan.ENABLED) result.put("barrels", barrels.counts());
+        if (contents != null) result.put("hopperContents", contents.counts());
+        return result;
     }
 }
