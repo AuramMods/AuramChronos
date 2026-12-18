@@ -38,7 +38,7 @@ import java.util.UUID;
 public final class Chronos {
     public enum Site {
         FURNACE, SMOKER, DETECTOR, HOPPER, ITEMS, LIVING, GROUND, POI, PICKUP, BOTTLES, FORAGE, EXPLORER, SURVEY,
-        CAMPFIRE, STANDBY, DISPATCH, SLEEP;
+        CAMPFIRE, STANDBY, DISPATCH, SLEEP, SHULKER;
         boolean explicit() {
             return switch (this) {
                 case FURNACE, SMOKER, DETECTOR, HOPPER, ITEMS, LIVING -> false;
@@ -73,7 +73,10 @@ public final class Chronos {
 
     public MachineReads reads() { return reads; }
     Mode mode(Site site) { return modes.get(site); }
-    void disable(Site site) { modes.put(site, Mode.OFF); }
+    void disable(Site site) {
+        modes.put(site, Mode.OFF);
+        if (site == Site.CAMPFIRE || site == Site.SHULKER) modes.put(Site.SLEEP, Mode.OFF);
+    }
     private final CookingForecast forecasts = new CookingForecast();
     private Frame active;
     public static final class Frame {

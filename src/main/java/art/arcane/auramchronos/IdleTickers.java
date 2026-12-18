@@ -12,6 +12,8 @@ import net.minecraft.world.level.block.entity.BlockEntityTicker;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.entity.BrewingStandBlockEntity;
 import net.minecraft.world.level.block.entity.CampfireBlockEntity;
+import net.minecraft.world.level.block.entity.ShulkerBoxBlockEntity;
+import net.minecraft.world.level.block.entity.ShulkerBoxBlockEntity.AnimationStatus;
 import net.minecraft.world.level.block.state.BlockState;
 
 import java.util.Set;
@@ -21,7 +23,11 @@ import static art.arcane.auramchronos.Chronos.*;
 import static art.arcane.auramchronos.api.Operations.*;
 
 public final class IdleTickers {
-    public enum State { QUIET, INPUT, COOLING, BREWING, FUEL, BOTTLES, UNSUPPORTED }
+    public enum State { QUIET, INPUT, COOLING, BREWING, FUEL, BOTTLES, MOVING, SETTLING, UNSUPPORTED }
+
+    public interface Lid {
+        State auramchronos$lidState();
+    }
 
     public interface Stand {
         State auramchronos$standState();
@@ -35,6 +41,7 @@ public final class IdleTickers {
     private final Object epoch = new Object();
     private final Bound<CampfireBlockEntity, State, Boolean> cook, cooldown;
     private final Bound<BrewingStandBlockEntity, State, Boolean> standby;
+    private final Bound<ShulkerBoxBlockEntity, State, Boolean> lid;
 
     IdleTickers(Operations catalog) {
         this.catalog = catalog;
@@ -50,6 +57,8 @@ public final class IdleTickers {
                         ? State.UNSUPPORTED : ((Fire) fire).auramchronos$cooldownState(), "cooking progress");
         standby = register("brewing_stand", "standby", BrewingStandBlockEntity.class, Blocks.BREWING_STAND,
                 stand -> ((Stand) stand).auramchronos$standState(), "fuel, brew time, slots and previous bottle flags");
+        lid = register("shulker_box", "lid", ShulkerBoxBlockEntity.class, Blocks.SHULKER_BOX,
+                box -> ((Lid) box).auramchronos$lidState(), "lid status, previous and current progress");
     }
 
     private <Machine extends BlockEntity> Bound<Machine, State, Boolean> register(String target, String name,
@@ -60,6 +69,13 @@ public final class IdleTickers {
         return catalog.register(1, new Key(Kind.MACHINE, "minecraft:" + target, name),
                 new Family<>(name, State.class, Boolean.class, traits, (Sleep<State>) state -> state == State.QUIET),
                 traits, new MachineReads.Read<>(type, block, capture), traits::equals);
+    }
+
+    public static State lid(AnimationStatus status, float previous, float current) {
+        if (status != AnimationStatus.CLOSED && status != AnimationStatus.OPENED) return State.MOVING;
+        int endpoint = Float.floatToRawIntBits(status == AnimationStatus.CLOSED ? 0.0F : 1.0F);
+        return Float.floatToRawIntBits(previous) == endpoint && Float.floatToRawIntBits(current) == endpoint
+                ? State.QUIET : State.SETTLING;
     }
 
     public static State cooling(int[] progress) {
@@ -85,6 +101,10 @@ public final class IdleTickers {
 
     public static BlockEntityTicker<BrewingStandBlockEntity> standby(BlockEntityTicker<BrewingStandBlockEntity> original) {
         return new Guard<>(original, Site.STANDBY, BlockEntityType.BREWING_STAND, idle -> idle.standby);
+    }
+
+    public static BlockEntityTicker<ShulkerBoxBlockEntity> lid(BlockEntityTicker<ShulkerBoxBlockEntity> original) {
+        return new Guard<>(original, Site.SHULKER, BlockEntityType.SHULKER_BOX, idle -> idle.lid);
     }
 
     record Guard<Machine extends BlockEntity>(BlockEntityTicker<Machine> original, Site site,
@@ -125,10 +145,10 @@ public final class IdleTickers {
             if (entry == idle.cook && machine instanceof CampfireBlockEntity fire) {
                 if (!(fire.getItems() instanceof MachineDispatch.Slots slots) || !slots.armed(idle.epoch, this)
                         || !fire.getBlockState().getValue(CampfireBlock.LIT)) return null;
-            } else if (entry == idle.standby) {
-                Machine stand = entry.binding().type().cast(machine);
-                State input = entry.binding().capture(stand);
-                if (!entry.binding().valid(stand, input, entry.compute(input))) return null;
+            } else if (entry == idle.standby || entry == idle.lid) {
+                Machine live = entry.binding().type().cast(machine);
+                State input = entry.binding().capture(live);
+                if (!entry.binding().valid(live, input, entry.compute(input))) return null;
             } else return null;
             return entry.key().operation();
         }

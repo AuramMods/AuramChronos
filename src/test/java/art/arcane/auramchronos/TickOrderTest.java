@@ -54,6 +54,26 @@ public class TickOrderTest {
         assertEquals(2L, (long) counts.snapshot().get("writes"));
     }
 
+    @Test public void independentlyWokenNeighborsDoNotShareTickets() {
+        var lid = new TickOrder.Wake();
+        list.addAll(List.of("fire", "box", "live"));
+        var cursor = pass();
+        assertTrue(list.park(cursor.next(), counts, wake));
+        assertTrue(list.park(cursor.next(), counts, lid));
+        assertEquals(List.of("live"), drain(cursor));
+        lid.inputChanged();
+        lid.inputChanged();
+        cursor = pass();
+        assertEquals("box", cursor.next());
+        assertTrue(list.park("box", counts, lid));
+        wake.inputChanged();
+        assertEquals(List.of("live"), drain(cursor));
+        assertEquals(List.of("fire", "live"), drain(pass()));
+        lid.wake(false);
+        assertEquals(list, drain(pass()));
+        assertEquals(2L, (long) counts.snapshot().get("writes"));
+    }
+
     @Test public void runsSkipWithoutCallingBackForEverySleepingEntry() {
         for (int index = 0; index < 1024; index++) list.add("quiet");
         var cursor = pass();

@@ -1,11 +1,23 @@
 package art.arcane.auramchronos;
 
+import net.minecraft.world.level.block.entity.ShulkerBoxBlockEntity.AnimationStatus;
 import org.junit.Test;
 
 import static art.arcane.auramchronos.IdleTickers.State.*;
 import static org.junit.Assert.*;
 
 public class IdleTickersTest {
+    @Test public void onlySettledEndpointsCanSleep() {
+        for (AnimationStatus status : AnimationStatus.values()) {
+            float[] values = {-0.0F, 0, .1F, .9F, 1, Float.NaN};
+            for (float previous : values) for (float current : values) {
+                boolean opened = status == AnimationStatus.OPENED && previous == 1 && current == 1;
+                boolean closed = status == AnimationStatus.CLOSED && Float.compare(previous, 0) == 0 && Float.compare(current, 0) == 0;
+                assertEquals(opened || closed, IdleTickers.lid(status, previous, current) == QUIET);
+            }
+        }
+    }
+
     @Test public void coolingNeverSleepsWithOutstandingProgress() {
         assertEquals(UNSUPPORTED, IdleTickers.cooling(new int[3]));
         assertEquals(UNSUPPORTED, IdleTickers.cooling(new int[5]));
@@ -41,6 +53,7 @@ public class IdleTickersTest {
     @Test public void globalApplyDoesNotEnableTheGuards() {
         assertTrue(Chronos.Site.CAMPFIRE.explicit());
         assertTrue(Chronos.Site.STANDBY.explicit());
+        assertTrue(Chronos.Site.SHULKER.explicit());
         assertTrue(Chronos.Site.DISPATCH.explicit());
         assertTrue(Chronos.Site.SLEEP.explicit());
     }

@@ -18,6 +18,7 @@ import net.minecraft.world.level.block.HopperBlock;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.CampfireBlockEntity;
 import net.minecraft.world.level.block.entity.HopperBlockEntity;
+import net.minecraft.world.level.block.entity.ShulkerBoxBlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 
 import java.io.IOException;
@@ -39,7 +40,7 @@ public final class ChronosWorkshop {
     public interface WrapperProbe {
         void chronosSmoke$outerVisit();
     }
-    private enum Row { OPEN, LOCKED, BLOCKED, FEEDING, EMPTY_STAND, BOTTLES, BREW, SMOKE, CAMPFIRE, TRAPPED }
+    private enum Row { OPEN, LOCKED, BLOCKED, FEEDING, EMPTY_STAND, BOTTLES, BREW, SMOKE, CAMPFIRE, TRAPPED, RACK }
     private record Station(Row row, BlockEntity machine, Container output, ItemEntity trapped) {}
     private record Saved(long position, String block, String data) {
         Saved(BlockEntity machine) {
@@ -88,6 +89,7 @@ public final class ChronosWorkshop {
     private final int copies = Integer.getInteger("lab.workshop", 0);
     private static final boolean CENSUS = Boolean.getBoolean("lab.census");
     static final boolean IDLE = "idle".equals(System.getProperty("lab.site"));
+    static final boolean RACK = "rack".equals(System.getProperty("lab.site"));
     private static final boolean SELECTIVE = System.getProperty("lab.censusWindows") != null;
     private final BitSet censusWindows = new BitSet();
     private boolean measuring;
@@ -118,7 +120,7 @@ public final class ChronosWorkshop {
     }
 
     public static void entered(BlockEntity machine) {
-        if (!IDLE || !(machine.getLevel() instanceof ServerLevel world)) return;
+        if (!(IDLE || RACK) || !(machine.getLevel() instanceof ServerLevel world)) return;
         var cost = cost(world, machine);
         if (cost != null) cost.bodies++;
     }
@@ -211,7 +213,8 @@ public final class ChronosWorkshop {
     void reset(ServerLevel world, BlockPos origin) {
         for (var row : rows) {
             for (int index = 0; index < copies; index++) {
-                var pos = origin.offset(7 - index % 8 * 2, 32 + row.ordinal() * 4 + index / 64 * 40, index / 8 % 8 * 2 - 8);
+                int pitch = rows.contains(Row.RACK) ? 44 : 40;
+                var pos = origin.offset(7 - index % 8 * 2, 32 + row.ordinal() * 4 + index / 64 * pitch, index / 8 % 8 * 2 - 8);
                 for (var address : List.of(pos, pos.east(), pos.north())) {
                     if (world.getBlockEntity(address) instanceof Container container) container.clearContent();
                     else if (IDLE && world.getBlockEntity(address) instanceof CampfireBlockEntity fire) fire.clearContent();
@@ -220,6 +223,7 @@ public final class ChronosWorkshop {
                 var state = switch (row) {
                     case EMPTY_STAND, BOTTLES, BREW -> Blocks.BREWING_STAND.defaultBlockState();
                     case SMOKE -> Blocks.SMOKER.defaultBlockState();
+                    case RACK -> Blocks.SHULKER_BOX.defaultBlockState();
                     case CAMPFIRE -> Blocks.CAMPFIRE.defaultBlockState().setValue(CampfireBlock.LIT, !IDLE || index % 2 == 0);
                     default -> Blocks.HOPPER.defaultBlockState().setValue(HopperBlock.FACING, Direction.EAST);
                 };
@@ -237,6 +241,13 @@ public final class ChronosWorkshop {
                         ((Container) machine).setItem(0, new ItemStack(Items.CARROT, 64));
                     if (row == Row.BLOCKED) for (int slot = 0; slot < output.getContainerSize(); slot++)
                         output.setItem(slot, new ItemStack(Items.CARROT, 64));
+                } else if (row == Row.RACK) {
+                    ((Container) machine).setItem(4, new ItemStack(Items.STONE, 32));
+                    if (index % 8 == 0) {
+                        world.setBlockAndUpdate(pos.east(), Blocks.HOPPER.defaultBlockState().setValue(HopperBlock.FACING, Direction.WEST));
+                        output = (Container) world.getBlockEntity(pos.east());
+                        output.setItem(0, new ItemStack(Items.CARROT, 64));
+                    }
                 } else if (row == Row.BOTTLES || row == Row.BREW) {
                     var stand = (Container) machine;
                     stand.setItem(0, PotionUtils.setPotion(new ItemStack(Items.POTION), Potions.WATER));
@@ -281,6 +292,10 @@ public final class ChronosWorkshop {
             if (local != 24 && local != 64) continue;
             var pos = station.machine.getBlockPos();
             switch (station.row) {
+                case RACK -> {
+                    if (station.output != null && !station.machine.triggerEvent(ShulkerBoxBlockEntity.EVENT_SET_OPEN_COUNT,
+                            local == 24 ? 1 : 0)) throw new AssertionError("Missing lid event");
+                }
                 case OPEN -> drop(world, pos, 1);
                 case TRAPPED -> {
                     if (local != 64) continue;
@@ -327,8 +342,10 @@ public final class ChronosWorkshop {
             var machine = station.machine;
             var state = machine.saveWithoutMetadata();
             String drop = station.trapped == null ? "" : ":drop=" + (station.trapped.isRemoved() ? 0 : station.trapped.getItem().getCount());
+            String lid = machine instanceof ShulkerBoxBlockEntity box ? ":lid=" + box.getAnimationStatus()
+                    + "," + box.getProgress(0) + "," + box.getProgress(1) : "";
             events.add(tick + ":" + station.row + ":" + machine.getBlockPos().asLong() + ":" + machine.getBlockState()
-                    + ":" + state + ":" + (station.output == null ? "" : station.output.getItem(0).getCount()) + drop);
+                    + ":" + state + ":" + (station.output == null ? "" : station.output.getItem(0).getCount()) + drop + lid);
         }
     }
 
@@ -337,6 +354,7 @@ public final class ChronosWorkshop {
         for (var station : stations) {
             int count = switch (station.row) {
                 case CAMPFIRE -> 0;
+                case RACK -> ((Container) station.machine).getItem(0).getCount();
                 case SMOKE -> ((Container) station.machine).getItem(2).getCount();
                 case EMPTY_STAND, BOTTLES, BREW -> PotionUtils.getPotion(((Container) station.machine).getItem(0)) == Potions.AWKWARD ? 1 : 0;
                 case BLOCKED -> 64 - ((Container) station.machine).getItem(0).getCount();

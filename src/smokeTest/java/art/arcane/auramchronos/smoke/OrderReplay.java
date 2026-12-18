@@ -10,6 +10,7 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.CampfireBlock;
 import net.minecraft.world.level.block.entity.CampfireBlockEntity;
+import net.minecraft.world.level.block.entity.ShulkerBoxBlockEntity;
 import net.minecraft.world.level.block.entity.TickingBlockEntity;
 
 import java.util.List;
@@ -19,6 +20,7 @@ final class OrderReplay {
     private final BlockPos pos;
     private final List<String> events;
     private final CampfireBlockEntity fire;
+    private ShulkerBoxBlockEntity box;
     private final TickingBlockEntity wrapper;
     private final CompoundTag empty;
     private int step;
@@ -33,6 +35,10 @@ final class OrderReplay {
         fire = (CampfireBlockEntity) world.getBlockEntity(pos);
         wrapper = ((ChronosTickerAccess) world.getChunkAt(pos)).chronosSmoke$tickers().get(pos);
         empty = fire.saveWithoutMetadata().copy();
+        if (ChronosWorkshop.RACK) {
+            world.setBlockAndUpdate(pos.above(2), Blocks.SHULKER_BOX.defaultBlockState());
+            box = (ShulkerBoxBlockEntity) world.getBlockEntity(pos.above(2));
+        }
         world.addBlockEntityTicker(new Marker(false));
     }
 
@@ -55,6 +61,17 @@ final class OrderReplay {
     }
 
     private void before() {
+        if (box != null) {
+            switch (step) {
+                case 4 -> box.triggerEvent(1, 1);
+                case 17 -> checkLid(1);
+                case 18 -> {
+                    box.triggerEvent(1, 0);
+                    box.triggerEvent(1, 1);
+                }
+                case 23 -> world.removeBlock(box.getBlockPos(), false);
+            }
+        }
         switch (step) {
             case 4 -> insert(fire);
             case 5, 11, 15 -> fire.load(empty.copy());
@@ -80,6 +97,17 @@ final class OrderReplay {
     }
 
     private void after() {
+        if (box != null) {
+            switch (step) {
+                case 4 -> checkLid(.1F);
+                case 16 -> {
+                    box.triggerEvent(1, 0);
+                    checkLid(1);
+                }
+                case 17 -> checkLid(.9F);
+                case 18 -> checkLid(1);
+            }
+        }
         var tickers = ((MachineDispatch.Order) world).auramchronos$order();
         if (tickers.contains(wrapper) != (step < 20)) throw new AssertionError("Lost or stale list entry at " + step);
         switch (step) {
@@ -91,6 +119,12 @@ final class OrderReplay {
             case 14 -> check(fire, 6);
             case 20 -> check((CampfireBlockEntity) world.getBlockEntity(pos), 0);
         }
+    }
+
+    private void checkLid(float expected) {
+        float actual = box.getProgress(1);
+        if (actual != expected) throw new AssertionError("Lid " + step + ": " + actual + " != " + expected);
+        events.add("lid:" + step + ":" + inside + ":" + actual);
     }
 
     private void insert(CampfireBlockEntity machine) {

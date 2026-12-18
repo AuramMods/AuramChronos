@@ -35,10 +35,12 @@ public final class TickOrder<Entry> extends ArrayList<Entry> {
         }
     }
 
-    static final class Wake {
+    public static final class Wake {
         private Mask mask;
         private long generation;
         private int index;
+
+        public void inputChanged() { wake(true); }
 
         void wake(boolean write) {
             if (mask == null) return;

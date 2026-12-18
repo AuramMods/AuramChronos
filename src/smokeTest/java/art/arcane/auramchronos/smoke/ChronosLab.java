@@ -583,6 +583,14 @@ public final class ChronosLab {
             if ((site.equals("forage") || site.equals("explorer")) && Boolean.getBoolean("lab.combined")) {
                 commands(server, "apply pickup", "apply bottles");
             }
+            if (ChronosWorkshop.RACK) {
+                if (mode.equals("bound")) mode = "apply";
+                else commands(server, mode + " sleep");
+                if (Boolean.getBoolean("lab.orderReplay")) commands(server, mode + " campfire");
+                commands(server, mode + " dispatch", mode + " shulker", "workers " + workers, "capture " + capture);
+                runtime = Chronos.current(server.overworld(), Chronos.Site.SHULKER);
+                return;
+            }
             if (site.equals("idle")) {
                 if (mode.equals("bound")) mode = "apply";
                 else if (Boolean.getBoolean("lab.park") && !mode.equals("inline")) commands(server, mode + " sleep");

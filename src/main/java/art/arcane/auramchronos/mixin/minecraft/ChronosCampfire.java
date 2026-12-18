@@ -2,6 +2,7 @@ package art.arcane.auramchronos.mixin.minecraft;
 
 import art.arcane.auramchronos.IdleTickers;
 import art.arcane.auramchronos.MachineDispatch;
+import art.arcane.auramchronos.TickOrder;
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.NonNullList;
@@ -15,7 +16,7 @@ import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 
 @Mixin(CampfireBlockEntity.class)
-abstract class ChronosCampfire implements IdleTickers.Fire {
+abstract class ChronosCampfire implements IdleTickers.Fire, MachineDispatch.Sleeper {
     @Shadow @Final private int[] cookingProgress;
 
     @ModifyExpressionValue(method = "<init>", at = @At(value = "INVOKE",
@@ -27,5 +28,9 @@ abstract class ChronosCampfire implements IdleTickers.Fire {
 
     @Override public IdleTickers.State auramchronos$cooldownState() {
         return IdleTickers.cooling(cookingProgress);
+    }
+
+    @Override public TickOrder.Wake auramchronos$ticket() {
+        return MachineDispatch.cookingTicket((CampfireBlockEntity) (Object) this);
     }
 }

@@ -12,6 +12,8 @@
     "minecraft.ChronosHopper",
     "minecraft.ChronosBottles",
     "minecraft.ChronosStandTicker",
+    "minecraft.ChronosShulker",
+    "minecraft.ChronosShulkerTicker",
     "minecraft.ChronosCampfire",
     "minecraft.ChronosCampfireTicker",
     "minecraft.ChronosDispatch",
