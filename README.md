@@ -28,12 +28,25 @@ fixtures in `src/smokeTest`. See the [porting guide](https://github.com/AuramMod
 and [Phase 4 measurements](https://github.com/AuramMods/Auram/blob/main/docs/CHRONOS_WORKSHOP.md).
 The Auram repository holds the full-pack runners, reports and historical data.
 
-1. Repeat dedicated and integrated parity after the split. Finish Phase 4
-   with moving players, menus and unloaded-host controls. Compare one worker
-   against the best inline path, not against unoptimized vanilla alone.
-2. Phase 5: prove bounded quiet intervals for one vanilla machine. Stop at the
-   first externally visible boundary, including fuel changes, transfers and
-   callbacks. Validate same-tick interruption before applying any result.
-3. Then test dependency bridges with revisions at both endpoints. Port one
-   audited mod operation at a time. A topology declaration alone cannot make
-   live inventory, energy or network calls safe on a worker.
+The [standalone replay](https://github.com/AuramMods/Auram/blob/main/docs/CHRONOS_WORKSHOP.md#standalone-replay)
+matched the dedicated and integrated machine observations. The worker
+replay also consumed item orders computed on one, two and four workers.
+These checks establish correctness for the recorded cases, not a speedup.
+
+1. **Phase 4, measure ordinary play.** Use the [moving player comparison](https://github.com/AuramMods/Auram/blob/main/docs/CHRONOS_LAB.md#moving-player-and-furnace-menus)
+   for machine changes. Hopper pickup reuses the shape, not the entity search.
+   Brewing stands reuse unchanged bottle flags, not the recipe decision.
+   For worker changes, first measure how often a costly, independent operation
+   occurs in a real workload. Compare one worker with the best inline path,
+   including copying, misses and validation. Keep both experiments opt-in.
+2. **Phase 5, one vanilla machine.** Prove a bounded quiet interval in shadow.
+   Stop before fuel, completion, transfer, callback or any earlier observation.
+   Test two changes in one tick, cached inventory access, save and unload.
+   Keep ticking normally wherever an observer cannot be accounted for.
+3. **Buffered mod machines.** Port one audited operation using the existing
+   registration API. Spend only the machine's internal buffer. Ask a neighbor
+   for energy only on the server thread at the original call.
+4. **Shared networks and bridges.** Track the service and both endpoint
+   revisions, including replacement and disconnect. Test cross-dimensional
+   links without loading remote chunks. A dependency declaration never grants
+   permission to move items, energy or live world ticks onto a worker.
