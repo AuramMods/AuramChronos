@@ -623,7 +623,8 @@ public final class ChronosLab {
                     runtime = Chronos.current(server.overworld(), Chronos.Site.valueOf(mode.toUpperCase(java.util.Locale.ROOT)));
                     return;
                 }
-                commands(server, mode + " pickup", mode + " bottles", "workers " + workers, "capture " + capture);
+                WorkshopSwitchback.configureMachines(server, mode);
+                commands(server, "workers " + workers, "capture " + capture);
                 runtime = Chronos.current(server.overworld(), Chronos.Site.PICKUP);
                 return;
             }

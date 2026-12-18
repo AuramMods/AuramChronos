@@ -333,6 +333,10 @@ public final class Chronos {
         write(file, snapshot());
     }
 
+    public Map<String, Long> sleepTotals() {
+        return sleepCounts.snapshot();
+    }
+
     static void write(Path file, Map<String, Object> snapshot) throws IOException {
         try (var writer = Files.newBufferedWriter(file)) {
             new Gson().toJson(snapshot, writer);
@@ -350,7 +354,7 @@ public final class Chronos {
                 "terrain", ground == null ? Map.of() : ground.snapshot()));
         if (poi != null) result.put("poi", poi.snapshot());
         if (forage != null) result.put("forage", forage.snapshot());
-        if (mode(Site.SLEEP) != Mode.OFF) result.put("sleep", sleepCounts.snapshot());
+        if (mode(Site.SLEEP) != Mode.OFF) result.put("sleep", sleepTotals());
         return result;
     }
 
@@ -398,7 +402,7 @@ public final class Chronos {
                 + " capture=" + spans.size() + "/" + limit + " dropped=" + dropped + " item orders=" + item.outcomes
                 + (navigation == null ? "" : " ground=" + stats.get(Site.GROUND).outcomes)
                 + (poi == null ? "" : " poi=" + poi.snapshot())
-                + (mode(Site.SLEEP) == Mode.OFF ? "" : " sleep=" + sleepCounts.snapshot())
+                + (mode(Site.SLEEP) == Mode.OFF ? "" : " sleep=" + sleepTotals())
                 + " memo=" + memo + " burst=" + burst + (ground == null ? "" : " terrain=" + ground.status());
     }
 

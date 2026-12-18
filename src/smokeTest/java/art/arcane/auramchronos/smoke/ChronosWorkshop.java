@@ -116,6 +116,7 @@ public final class ChronosWorkshop {
     private static final boolean CENSUS = Boolean.getBoolean("lab.census");
     static final boolean IDLE = "idle".equals(System.getProperty("lab.site"));
     static final boolean RACK = "rack".equals(System.getProperty("lab.site"));
+    static final boolean SCHEDULER = "workshop".equals(System.getProperty("lab.site")) && Boolean.getBoolean("lab.scheduler");
     private static final boolean SELECTIVE = System.getProperty("lab.censusWindows") != null;
     private final BitSet censusWindows = new BitSet();
     private boolean measuring;
@@ -146,7 +147,7 @@ public final class ChronosWorkshop {
     }
 
     public static void entered(BlockEntity machine) {
-        if (!(IDLE || RACK) || !(machine.getLevel() instanceof ServerLevel world)) return;
+        if (!(IDLE || RACK || SCHEDULER) || !(machine.getLevel() instanceof ServerLevel world)) return;
         var cost = cost(world, machine);
         if (cost != null) cost.bodies++;
     }
@@ -246,7 +247,7 @@ public final class ChronosWorkshop {
                         : List.of(pos, pos.east(), pos.north());
                 for (var address : addresses) {
                     if (world.getBlockEntity(address) instanceof Container container) container.clearContent();
-                    else if (IDLE && world.getBlockEntity(address) instanceof CampfireBlockEntity fire) fire.clearContent();
+                    else if ((IDLE || SCHEDULER) && world.getBlockEntity(address) instanceof CampfireBlockEntity fire) fire.clearContent();
                     world.removeBlock(address, false);
                 }
                 var state = switch (row) {
@@ -296,7 +297,7 @@ public final class ChronosWorkshop {
                     ((Container) machine).setItem(0, new ItemStack(Items.BEEF, 17));
                     ((Container) machine).setItem(1, new ItemStack(Items.COAL, 26));
                 }
-                if (IDLE && (row == Row.BOTTLES || row == Row.EMPTY_STAND))
+                if ((IDLE || SCHEDULER) && (row == Row.BOTTLES || row == Row.EMPTY_STAND))
                     ((Container) machine).setItem(4, new ItemStack(Items.BLAZE_POWDER));
                 ItemEntity trapped = row == Row.TRAPPED ? drop(world, pos, 64) : null;
                 stations.add(new Station(row, machine, output, trapped));
@@ -325,7 +326,8 @@ public final class ChronosWorkshop {
         int index = 0;
         int lit = 0;
         for (var station : stations) {
-            int local = stagger ? tick - (index++ % 32) : tick;
+            int stationIndex = index++;
+            int local = stagger ? tick - (stationIndex % 32) : tick;
             if (local != 24 && local != 64) continue;
             var pos = station.machine.getBlockPos();
             switch (station.row) {
@@ -360,9 +362,10 @@ public final class ChronosWorkshop {
                 case BOTTLES -> ((Container) station.machine).setItem(0, local == 24 ? ItemStack.EMPTY :
                         PotionUtils.setPotion(new ItemStack(Items.POTION), Potions.WATER));
                 case CAMPFIRE -> {
-                    if (!IDLE || !station.machine.getBlockState().getValue(CampfireBlock.LIT)) continue;
+                    if (!(IDLE || SCHEDULER) || !station.machine.getBlockState().getValue(CampfireBlock.LIT)) continue;
+                    if (SCHEDULER && stationIndex % 8 != 0) continue;
                     var fire = (CampfireBlockEntity) station.machine;
-                    if ((CampfireWindow.ENABLED || DISPATCH) && lit++ % 2 != 0) {
+                    if (IDLE && (CampfireWindow.ENABLED || DISPATCH) && lit++ % 2 != 0) {
                         if (local == 64) {
                             var slots = fire.getItems();
                             slots.set(0, new ItemStack(Items.BEEF));
