@@ -1,5 +1,6 @@
 package art.arcane.auramchronos;
 
+import art.arcane.auramchronos.api.PredictionLane;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.BoolArgumentType;
 import net.minecraft.commands.CommandSourceStack;
@@ -15,6 +16,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.UnaryOperator;
 
 import static art.arcane.auramchronos.Chronos.*;
 import static net.minecraft.commands.Commands.*;
@@ -38,7 +40,9 @@ public final class ChronosCommands {
                 })))
                 .then(literal("reset").executes(context -> change(context.getSource(), null, null, null, null)))
                 .then(literal("workers").then(argument("count", IntegerArgumentType.integer(0, 32)).executes(context ->
-                        change(context.getSource(), null, null, IntegerArgumentType.getInteger(context, "count"), null))))
+                        change(context.getSource(), null, null, limits -> limits.withWorkers(IntegerArgumentType.getInteger(context, "count")), null))))
+                .then(literal("jobs").then(argument("count", IntegerArgumentType.integer(1, 4096)).executes(context ->
+                        change(context.getSource(), null, null, limits -> limits.withJobs(IntegerArgumentType.getInteger(context, "count")), null))))
                 .then(literal("capture").then(argument("limit", IntegerArgumentType.integer(0, 65536)).executes(context ->
                         change(context.getSource(), null, null, null, IntegerArgumentType.getInteger(context, "limit")))))
                 .then(literal("inspect").then(argument("x", IntegerArgumentType.integer()).then(argument("z", IntegerArgumentType.integer())
@@ -57,9 +61,9 @@ public final class ChronosCommands {
         event.getDispatcher().register(root);
     }
 
-    private static int change(CommandSourceStack source, Site site, Mode mode, Integer workers, Integer capture) {
+    private static int change(CommandSourceStack source, Site site, Mode mode, UnaryOperator<PredictionLane.Limits> adjust, Integer capture) {
         if (mode == null && owner(source.getServer()) == null) return reply(source, "Chronos is off. Select observe, shadow or apply first.");
-        configure(source.getServer(), site, mode, workers, capture);
+        configure(source.getServer(), site, mode, adjust, capture);
         return status(source);
     }
 

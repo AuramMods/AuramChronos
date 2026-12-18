@@ -53,10 +53,13 @@ final class CookingForecast {
             lane.retire(area, job);
         });
         submitted.clear();
-        collecting.forEach((area, group) -> {
+        if (collecting.isEmpty()) return;
+        lane.admitDue(collecting.entrySet(), entry -> entry.getValue().samples.size() < 2 ? null
+                : new Priority(entry.getKey(), tick + 1, 0, entry.getValue().distance), (entry, priority) -> {
+            var area = entry.getKey();
+            var group = entry.getValue();
             int count = group.samples.size();
-            if (count < 2) return;
-            var job = lane.offer(area, tick, new Priority(area, tick + 1, 0, group.distance), 1024 + count * 384,
+            var job = lane.offer(area, tick, priority, 1024 + count * 384,
                     CookingForecast::predict, () -> new Batch(Map.copyOf(group.samples), group.distance));
             if (job == null) rejected += count;
             else {
@@ -64,6 +67,7 @@ final class CookingForecast {
                 samples += count;
                 submitted.put(area, job);
             }
+            return job;
         });
         collecting.clear();
     }

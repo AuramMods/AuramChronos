@@ -37,7 +37,7 @@ final class SensorBinding implements Binding<SensorBinding.View, Input, Order> {
     static Point point(Entity entity) {
         return new Point(id(entity), entity.getX(), entity.getY(), entity.getZ());
     }
-    private static boolean matches(Entity entity, Point point) {
+    static boolean matches(Entity entity, Point point) {
         return id(entity) == point.lifetime() && entity.getX() == point.x() && entity.getY() == point.y() && entity.getZ() == point.z();
     }
     @Override public Class<View> type() { return View.class; }

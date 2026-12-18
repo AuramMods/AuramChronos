@@ -686,7 +686,9 @@ public final class ChronosLab {
             boolean memo = mode.equals("memo");
             boolean burst = mode.equals("burst") || mode.equals("burstshadow");
             String action = mode.equals("burstshadow") ? "shadow" : memo || burst ? "apply" : mode;
-            commands(server, action + " " + site, "workers " + workers, "capture " + capture);
+            commands(server, action + " " + site);
+            if (site.equals("forage") && System.getProperty("lab.jobs") != null) commands(server, "jobs " + Integer.getInteger("lab.jobs"));
+            commands(server, "workers " + workers, "capture " + capture);
             if (burst) commands(server, "ground-burst true");
             if (memo) commands(server, "ground-memo true");
             runtime = Chronos.current(server.overworld(), Chronos.Site.valueOf(site.toUpperCase(java.util.Locale.ROOT)));

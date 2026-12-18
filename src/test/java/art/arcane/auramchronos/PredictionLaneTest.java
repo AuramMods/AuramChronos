@@ -13,6 +13,51 @@ import static art.arcane.auramchronos.api.PredictionLane.*;
 import static org.junit.Assert.*;
 
 public class PredictionLaneTest {
+    @Test public void rankBeforeChargingCopyBudgetKeepsAreaTurnsAndStableTies() {
+        var limits = new Limits(0, 10, 1000, 4, 8, Long.MAX_VALUE);
+        var nearby = new Area("overworld", 1, 1);
+        var other = new Area("overworld", 9, 1);
+        var copies = new ArrayList<Integer>();
+        try (var lane = new PredictionLane(limits, 4)) {
+            lane.admitDue(List.of(1, 2, 3, 4, 5, 6), index -> switch (index) {
+                case 1 -> new Priority(nearby, 12, 0, 19);
+                case 2, 3 -> new Priority(nearby, 12, 0, 16);
+                case 4 -> new Priority(other, 12, 1, 140);
+                case 5 -> new Priority(nearby, 11, 0, 22);
+                default -> null;
+            }, (index, priority) -> lane.offer(index, 10, priority, 10, value -> value, () -> {
+                copies.add(index);
+                return index;
+            }));
+            assertEquals(List.of(5, 4, 2, 3), copies);
+            assertEquals(Long.valueOf(1), lane.status().declined().get("copy-budget"));
+            assertEquals(5, lane.admissions().dropped());
+            assertTrue(lane.admissions().groups().isEmpty());
+        }
+    }
+
+    @Test public void heldJobsCountTowardsTurnsAndFailedCopiesDoNotBlockFallback() {
+        var limits = Limits.defaults(4).withJobs(2).withWorkers(0);
+        assertEquals(2, limits.jobs());
+        try (var lane = new PredictionLane(limits)) {
+            var busy = new Area("nether", 0, 0);
+            var quiet = new Area("overworld", 0, 0);
+            assertNotNull(lane.offer(0, 10, new Priority(busy, 11, 0, 0), 1, value -> value, () -> 0));
+            var calls = new ArrayList<Integer>();
+            lane.admitDue(List.of(1, 2, 3), index -> new Priority(index == 1 ? busy : quiet, 11, index == 3 ? 1 : 0, index),
+                    (index, priority) -> lane.offer(index, 10, priority, 1, value -> value, () -> {
+                        calls.add(index);
+                        if (index == 3) throw new IllegalStateException();
+                        return index;
+                    }));
+            assertEquals(List.of(3, 1), calls);
+            assertEquals(Long.valueOf(1), lane.status().declined().get("capture"));
+            assertEquals(2, lane.status().held());
+            assertTrue(lane.admissions().groups().isEmpty());
+            assertEquals(0, lane.admissions().dropped());
+        }
+    }
+
     @Test(timeout = 10000) public void groupedJobsRetireIndependentlyAndReleaseCapacity() throws Exception {
         var started = new CountDownLatch(1);
         var gate = new CountDownLatch(1);

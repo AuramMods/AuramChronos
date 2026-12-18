@@ -33,6 +33,7 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.List;
 import java.util.UUID;
+import java.util.function.UnaryOperator;
 
 @Mod.EventBusSubscriber(modid = AuramChronos.MOD_ID)
 public final class Chronos {
@@ -253,7 +254,7 @@ public final class Chronos {
 
     private Chronos(MinecraftServer server, Mode mode, int limit, PredictionLane.Limits limits) {
         this.server = server;
-        this.lane = new PredictionLane(limits);
+        this.lane = new PredictionLane(limits, limit);
         workers = limits.workers();
         this.limit = Math.min(65536, Math.max(0, limit));
         for (Site site : Site.values()) {
@@ -365,6 +366,7 @@ public final class Chronos {
                 "terrain", ground == null ? Map.of() : ground.snapshot()));
         if (poi != null) result.put("poi", poi.snapshot());
         if (forage != null) result.put("forage", forage.snapshot());
+        if (capturing()) result.put("admissions", lane.admissions());
         if (routes != null) result.put("routes", routes.snapshot());
         if (mode(Site.SLEEP) != Mode.OFF) result.put("sleep", sleepTotals());
         return result;
@@ -375,7 +377,7 @@ public final class Chronos {
         return current != null && current.server == server ? current : null;
     }
 
-    static void configure(MinecraftServer server, Site target, Mode mode, Integer concurrency, Integer capture) {
+    static void configure(MinecraftServer server, Site target, Mode mode, UnaryOperator<PredictionLane.Limits> adjust, Integer capture) {
         var old = owner(server);
         var next = new EnumMap<Site, Mode>(Site.class);
         for (Site site : Site.values()) {
@@ -383,10 +385,11 @@ public final class Chronos {
             boolean select = target == site || target == null && (!site.explicit() || mode == Mode.OFF);
             next.put(site, mode != null && select ? mode : prior);
         }
-        int workers = concurrency != null ? concurrency : old == null ? 0 : old.workers;
+        var limits = old == null ? PredictionLane.Limits.defaults(0) : old.lane.limits();
+        if (adjust != null) limits = adjust.apply(limits);
         int limit = capture != null ? capture : old == null ? 0 : old.limit;
         Mode enabled = next.values().stream().filter(value -> value != Mode.OFF).findFirst().orElse(Mode.OFF);
-        var runtime = start(server, enabled, limit, PredictionLane.Limits.defaults(workers));
+        var runtime = start(server, enabled, limit, limits);
         if (runtime != null) {
             runtime.modes.putAll(next);
             runtime.memo = old != null && old.memo;
@@ -409,7 +412,7 @@ public final class Chronos {
     String status() {
         var budget = lane.status();
         var item = stats.get(mode(Site.FORAGE) == Mode.OFF ? Site.ITEMS : Site.FORAGE);
-        return modes + " workers=" + workers + " queued/running/held=" + budget.queue() + "/" + budget.running() + "/"
+        return modes + " workers=" + workers + " jobs=" + budget.jobLimit() + " queued/running/held=" + budget.queue() + "/" + budget.running() + "/"
                 + budget.held() + " bytes=" + budget.bytes() + " expired=" + budget.expired() + " declined=" + budget.declined()
                 + " capture=" + spans.size() + "/" + limit + " dropped=" + dropped + " item orders=" + item.outcomes
                 + (navigation == null ? "" : " ground=" + stats.get(Site.GROUND).outcomes)

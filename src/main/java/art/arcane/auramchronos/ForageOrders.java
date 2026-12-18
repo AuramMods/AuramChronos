@@ -75,22 +75,29 @@ final class ForageOrders {
     void prepare(int now) {
         if (scans.size() == 0) return;
         long start = System.nanoTime();
-        scans.endTick(now, this::submit, this::release);
-        if (async) batches += lane.dispatchGrouped(items.family().behavior());
+        var due = scans.endTick(now, this::release);
+        if (async && !due.isEmpty()) {
+            lane.admitDue(due, this::rank, this::submit);
+            batches += lane.dispatchGrouped(items.family().behavior());
+        }
         dispatchNanos += System.nanoTime() - start;
     }
 
-    private void submit(Scan scan) {
-        if (!async) return;
+    private Priority rank(Scan scan) {
         Villager observer = scan.owner.get();
-        if (observer == null || observer.isRemoved() || !scan.dimension.equals(observer.level().dimension().location().toString())) return;
-        Point point = SensorBinding.point(observer);
-        if (point.equals(scan.input.observer()) && scan.input.candidates() == scan.cloud.latest.candidates()) return;
-        Priority priority = new Priority(area(observer), scan.due, 0, Chronos.distance(observer.level(), observer.blockPosition()));
-        scan.job = lane.offer(point.lifetime(), scan.due - 1, priority, 1024 + scan.input.candidates().size() * 96,
-                items.family().behavior(), () -> scan.cloud.forObserver(point));
+        if (observer == null || observer.isRemoved() || !scan.dimension.equals(observer.level().dimension().location().toString())) return null;
+        if (scan.input.candidates() == scan.cloud.latest.candidates() && SensorBinding.matches(observer, scan.input.observer())) return null;
+        return new Priority(area(observer), scan.due, 0, Chronos.distance(observer.level(), observer.blockPosition()));
+    }
+
+    private Ticket<Input, Order> submit(Scan scan, Priority priority) {
+        Villager observer = scan.owner.get();
+        if (observer == null) return null;
+        scan.job = lane.offer(scan.input.observer().lifetime(), scan.due - 1, priority, 1024 + scan.input.candidates().size() * 96,
+                items.family().behavior(), () -> scan.cloud.forObserver(SensorBinding.point(observer)));
         scan.declined = scan.job == null;
         if (!scan.declined) prepared++;
+        return scan.job;
     }
 
     private void release(Scan scan) {

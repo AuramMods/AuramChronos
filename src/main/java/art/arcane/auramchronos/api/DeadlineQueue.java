@@ -2,6 +2,7 @@ package art.arcane.auramchronos.api;
 
 import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.function.Consumer;
@@ -32,7 +33,7 @@ public final class DeadlineQueue<Key, Value> {
         return notice;
     }
 
-    public void endTick(int now, Consumer<Value> prepare, Consumer<Value> expire) {
+    public List<Value> endTick(int now, Consumer<Value> expire) {
         while (!buckets.isEmpty() && buckets.firstKey() <= now) {
             var expired = buckets.pollFirstEntry().getValue();
             expired.forEach((key, notice) -> {
@@ -40,9 +41,10 @@ public final class DeadlineQueue<Key, Value> {
                 expire.accept(notice);
             });
         }
-        if ((long) now + 1 <= preparedThrough) return;
+        if ((long) now + 1 <= preparedThrough) return List.of();
         preparedThrough = (long) now + 1;
-        if (!buckets.isEmpty() && buckets.firstKey() == preparedThrough) buckets.firstEntry().getValue().values().forEach(prepare);
+        return !buckets.isEmpty() && buckets.firstKey() == preparedThrough
+                ? List.copyOf(buckets.firstEntry().getValue().values()) : List.of();
     }
 
     public int size() { return deadlines.size(); }

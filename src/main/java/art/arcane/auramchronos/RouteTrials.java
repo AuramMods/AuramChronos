@@ -117,28 +117,35 @@ public final class RouteTrials {
         }
     }
 
-    private void submit(Notice notice) {
+    private Priority rank(Notice notice) {
         Villager mob = notice.owner.get();
         if (mob == null || mob.isRemoved() || !(mob.level() instanceof ServerLevel world) || world.dimension() != Level.OVERWORLD
-                || notice.behavior.get() == null || !point(mob.blockPosition()).equals(notice.request.origin)) return;
+                || notice.behavior.get() == null || !point(mob.blockPosition()).equals(notice.request.origin)) return null;
         var pos = mob.blockPosition();
-        var priority = new Priority(new Area(world.dimension().location().toString(), pos.getX() >> 4, pos.getZ() >> 4),
+        return new Priority(new Area(world.dimension().location().toString(), pos.getX() >> 4, pos.getZ() >> 4),
                 notice.due, 0, Chronos.distance(world, pos));
+    }
+
+    private Ticket<Input, Result> submit(Notice notice, Priority priority) {
+        Villager mob = notice.owner.get();
+        if (mob == null || !(mob.level() instanceof ServerLevel world)) return null;
         notice.ticket = lane.offer(notice, notice.due - 1, priority, MAX_BYTES, KERNEL, () -> {
             Request request = notice.request;
             notice.terrain = new WalkTerrain(world, request.origin, null);
             return new Input(notice.terrain.copy(), request.origin, notice.targets, request.range, request.tolerance, request.limit);
         });
         if (notice.ticket == null) declined++;
+        return notice.ticket;
     }
 
     void prepare(int now) {
         if (notices.size() == 0) return;
         long start = System.nanoTime();
-        notices.endTick(now, this::submit, notice -> {
+        var due = notices.endTick(now, notice -> {
             expired++;
             release(notice);
         });
+        if (!due.isEmpty()) lane.admitDue(due, this::rank, this::submit);
         batches += lane.dispatchGrouped(KERNEL);
         prepareNanos += System.nanoTime() - start;
     }

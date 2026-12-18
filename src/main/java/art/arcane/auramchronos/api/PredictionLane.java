@@ -1,8 +1,10 @@
 package art.arcane.auramchronos.api;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.PriorityBlockingQueue;
 import java.util.concurrent.ThreadPoolExecutor;
@@ -12,6 +14,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReferenceArray;
 import java.util.concurrent.atomic.LongAdder;
 import java.lang.management.ManagementFactory;
+import java.util.function.BiFunction;
+import java.util.function.Function;
 import java.util.function.Supplier;
 
 public final class PredictionLane implements AutoCloseable {
@@ -24,13 +28,21 @@ public final class PredictionLane implements AutoCloseable {
         public static Limits defaults(int workers) {
             return new Limits(workers, 256, 16 << 20, 64, 64, 2_000_000);
         }
+
+        public Limits withJobs(int count) { return new Limits(workers, count, bytes, batch, areaJobs, copyNanos); }
+        public Limits withWorkers(int count) { return new Limits(count, jobs, bytes, batch, areaJobs, copyNanos); }
     }
 
     public record Area(String dimension, int chunkX, int chunkZ) {}
-    public record Priority(Area area, int deadline, int inherited, double distance) {}
+    public record Priority(Area area, int deadline, int inherited, double distance) {
+        private static final Comparator<Priority> WITHIN_ROUND = Comparator.comparingInt(Priority::inherited).reversed()
+                .thenComparingDouble(Priority::distance);
+    }
+    public record Admission(int arrival, Area area, int deadline, int round, int inherited, Double distance, Long queued) {}
+    public record Admissions(List<List<Admission>> groups, long dropped) {}
     public record Timing(int submitted, int deadline, long queued, long start, long end, String worker) {}
     public record Answer<Result>(Result value, Timing timing, String failure) {}
-    public record Status(int workers, int held, int bytes, int queue, int running, long copiedNanos,
+    public record Status(int workers, int jobLimit, int held, int bytes, int queue, int running, long copiedNanos,
                          int highWater, long submitted, long expired, long cancelled, Map<String, Long> declined,
                          long completed, long queueNanos, long kernelNanos, Long kernelCpu, Long unusedCpu) {}
 
@@ -46,8 +58,7 @@ public final class PredictionLane implements AutoCloseable {
         private static final Comparator<Ticket<?, ?>> ORDER = Comparator
                 .comparingLong((Ticket<?, ?> job) -> Math.min((long) job.priority.deadline, job.tick + 4L))
                 .thenComparingInt(job -> job.round)
-                .thenComparing(Comparator.comparingInt((Ticket<?, ?> job) -> job.priority.inherited).reversed())
-                .thenComparingDouble(job -> job.priority.distance).thenComparingLong(job -> job.serial);
+                .thenComparing(job -> job.priority, Priority.WITHIN_ROUND).thenComparingLong(job -> job.serial);
         private final Capacity capacity;
         private final AtomicInteger shares = new AtomicInteger(2);
         private final AtomicBoolean started = new AtomicBoolean();
@@ -165,12 +176,20 @@ public final class PredictionLane implements AutoCloseable {
     private final ArrayList<Ticket<?, ?>> staged = new ArrayList<>();
     private final java.util.Set<Area> crowded = new java.util.HashSet<>();
     private final ThreadPoolExecutor executor;
+    private final ArrayList<List<Admission>> admissions = new ArrayList<>();
+    private int traceRemaining;
+    private long droppedAdmissions;
     private long copied, totalCopied, submitted, expired, cancelled;
     private int frame, admitted, highWater;
     private boolean closed, saturated;
 
     public PredictionLane(Limits limits) {
+        this(limits, 0);
+    }
+
+    public PredictionLane(Limits limits, int capture) {
         this.limits = limits;
+        traceRemaining = capture > 0 ? Math.min(4096, capture) : -1;
         var sequence = new AtomicInteger();
         executor = limits.workers == 0 ? null : new ThreadPoolExecutor(limits.workers, limits.workers,
                 0, TimeUnit.SECONDS, new PriorityBlockingQueue<>(11, Comparator.comparing(PredictionLane::first)), task -> {
@@ -183,6 +202,72 @@ public final class PredictionLane implements AutoCloseable {
 
     private void checkOwner() {
         if (Thread.currentThread() != owner) throw new IllegalStateException("Not lane owner");
+    }
+
+    public Limits limits() { return limits; }
+
+    public Admissions admissions() {
+        checkOwner();
+        return new Admissions(List.copyOf(admissions), droppedAdmissions);
+    }
+
+    private static final class Candidate<Value> {
+        final Value value;
+        final Priority priority;
+        final int arrival;
+        int round;
+
+        Candidate(Value value, Priority priority, int arrival) {
+            this.value = value;
+            this.priority = priority;
+            this.arrival = arrival;
+        }
+    }
+
+    public <Value> void admitDue(Collection<Value> due, Function<Value, Priority> rank,
+                                 BiFunction<Value, Priority, Ticket<?, ?>> submit) {
+        checkOwner();
+        if (closed || due.isEmpty()) return;
+        if (due.size() == 1) {
+            Value value = due.iterator().next();
+            Priority priority = rank.apply(value);
+            if (priority != null) submit.apply(value, priority);
+            return;
+        }
+        var candidates = new ArrayList<Candidate<Value>>(due.size());
+        for (Value value : due) {
+            Priority priority = rank.apply(value);
+            if (priority != null) candidates.add(new Candidate<>(value, priority, candidates.size()));
+        }
+        if (candidates.size() > 1) {
+            candidates.sort(Comparator.comparingInt((Candidate<Value> job) -> job.priority.deadline)
+                    .thenComparing(job -> job.priority, Priority.WITHIN_ROUND));
+            var turns = new HashMap<Area, Integer>();
+            for (var job : candidates) {
+                Area area = job.priority.area;
+                job.round = turns.getOrDefault(area, areas.getOrDefault(area, 0));
+                turns.put(area, job.round + 1);
+            }
+            candidates.sort(Comparator.comparingInt((Candidate<Value> job) -> job.priority.deadline)
+                    .thenComparingInt(job -> job.round));
+        }
+        ArrayList<Admission> trace = null;
+        if (traceRemaining >= 0 && candidates.size() > 1) {
+            if (candidates.size() > traceRemaining) droppedAdmissions += candidates.size();
+            else {
+                traceRemaining -= candidates.size();
+                trace = new ArrayList<>(candidates.size());
+            }
+        }
+        for (var job : candidates) {
+            var ticket = submit.apply(job.value, job.priority);
+            if (trace != null) {
+                Priority priority = job.priority;
+                trace.add(new Admission(job.arrival, priority.area, priority.deadline, job.round, priority.inherited,
+                        Double.isFinite(priority.distance) ? priority.distance : null, ticket == null ? null : ticket.queued));
+            }
+        }
+        if (trace != null) admissions.add(List.copyOf(trace));
     }
 
     private <Input, Result> Ticket<Input, Result> decline(String reason) {
@@ -340,7 +425,7 @@ public final class PredictionLane implements AutoCloseable {
 
     public Status status() {
         checkOwner();
-        return new Status(limits.workers, capacity.held.get(), capacity.bytes.get(),
+        return new Status(limits.workers, limits.jobs, capacity.held.get(), capacity.bytes.get(),
                 staged.size() + (executor == null ? 0 : executor.getQueue().size()), executor == null ? 0 : executor.getActiveCount(),
                 totalCopied, highWater, submitted, expired, cancelled, Map.copyOf(declined),
                 capacity.completed.sum(), capacity.queue.sum(), capacity.elapsed.sum(),
