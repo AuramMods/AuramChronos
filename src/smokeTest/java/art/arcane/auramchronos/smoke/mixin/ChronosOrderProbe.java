@@ -1,6 +1,8 @@
 package art.arcane.auramchronos.smoke.mixin;
 
 import art.arcane.auramchronos.smoke.ChronosWorkshop;
+import art.arcane.auramchronos.smoke.ChronosLab;
+import art.arcane.auramchronos.smoke.RangeReplay;
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import net.minecraft.world.level.Level;
 import org.spongepowered.asm.mixin.Mixin;
@@ -14,6 +16,7 @@ abstract class ChronosOrderProbe {
     @ModifyExpressionValue(method = "tickBlockEntities", at = @At(value = "INVOKE", remap = false,
             target = "Ljava/util/Iterator;next()Ljava/lang/Object;"))
     private Object chronosSmoke$next(Object entry) {
+        if (RangeReplay.PROBE && ChronosLab.range() != null) ChronosLab.range().visit(entry, false);
         if (chronosSmoke$replay && entry instanceof ChronosWorkshop.WrapperProbe probe) probe.chronosSmoke$outerVisit();
         return entry;
     }

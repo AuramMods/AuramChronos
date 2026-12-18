@@ -85,6 +85,8 @@ public final class ChronosLab {
     private BlockPos observationStand;
     private Chronos runtime;
     private CadenceReplay cadence;
+    private final RangeReplay range = RangeReplay.create(modes.length);
+    public static RangeReplay range() { return lab == null ? null : lab.range; }
 
     static void detectorVisit(net.minecraft.world.level.block.entity.BlockEntity machine) {
         if (lab != null && lab.cadence != null) lab.cadence.visit(machine);
@@ -507,6 +509,7 @@ public final class ChronosLab {
             return;
         }
         world.resetEmptyTime();
+        if (step == -20 && range != null) range.load(world);
         if (step == -20) for (var base : bases) setup(world, base);
         if (step == -18 && Boolean.getBoolean("lab.poiReplay")) PoiReplay.run(world, bases.get(0).pos);
         if (step == -17 && Boolean.getBoolean("lab.groundReplay")) GroundReplay.run(world, bases.get(0).pos);
@@ -557,6 +560,7 @@ public final class ChronosLab {
                 switchback = new WorkshopSwitchback(modes[phase], ticks, warmup);
             }
             if (!stock) Chronos.start(server, Chronos.Mode.OFF, 0);
+            if (step == 0 && range != null) range.install(world, phase);
             for (var base : bases) reset(world, base);
             if (workshop != null && (step == 0 || !Boolean.getBoolean("lab.settled"))) {
                 workshop.clear(phase);
@@ -625,6 +629,7 @@ public final class ChronosLab {
         for (var base : bases) exercise(world, base);
         if (workshop != null) workshop.change(world, step - warmup);
         if (cadence != null) cadence.change(world, step - warmup);
+        if (range != null && step >= warmup) range.change(world, step - warmup);
         for (var village : villages) village.tick(world, step >= warmup ? step - warmup : step);
         if (searchDemand != null) searchDemand.start(observed);
         if (navigation != null && step % 5 == 0) {
@@ -768,6 +773,7 @@ public final class ChronosLab {
             if (Boolean.getBoolean("lab.parity")) for (var base : bases) observe(server.overworld(), base);
             if (workshop != null) workshop.observe(step - warmup);
             if (cadence != null) cadence.observe(server.overworld(), step - warmup);
+            if (range != null) range.observe(server.overworld(), step - warmup);
             if (heldMap != null) heldMap.observe(step - warmup);
             if (switchback != null) switchback.verify(server.overworld(), step - warmup);
         }
@@ -778,6 +784,7 @@ public final class ChronosLab {
             reload = null;
         }
         String prefix = phase + "-" + modes[phase];
+        if (range != null) Files.writeString(Path.of(prefix + "-range.json"), new Gson().toJson(range.samples));
         if (cadence != null) {
             Files.writeString(Path.of(prefix + "-cadence.json"), new Gson().toJson(cadence.samples));
             cadence = null;
