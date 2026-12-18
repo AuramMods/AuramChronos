@@ -3,6 +3,8 @@ package art.arcane.auramchronos;
 import net.minecraft.world.level.block.entity.ShulkerBoxBlockEntity.AnimationStatus;
 import org.junit.Test;
 
+import java.util.Set;
+
 import static art.arcane.auramchronos.IdleTickers.State.*;
 import static org.junit.Assert.*;
 
@@ -56,5 +58,19 @@ public class IdleTickersTest {
         assertTrue(Chronos.Site.SHULKER.explicit());
         assertTrue(Chronos.Site.DISPATCH.explicit());
         assertTrue(Chronos.Site.SLEEP.explicit());
+    }
+
+    @Test public void selectingSleepFamiliesDoesNotMutateThePreviousSession() {
+        var all = Chronos.selectSleep(Set.of(), null, Chronos.Mode.APPLY);
+        var events = Chronos.selectSleep(all, Chronos.Site.DETECTOR, Chronos.Mode.OFF);
+        var fire = Chronos.selectSleep(events, Chronos.Site.SHULKER, Chronos.Mode.OFF);
+        assertEquals(Set.of(Chronos.Site.CAMPFIRE), fire);
+        assertEquals(Set.of(Chronos.Site.CAMPFIRE, Chronos.Site.SHULKER), events);
+        assertEquals(Chronos.SLEEPERS, all);
+        assertEquals(events, Chronos.selectSleep(fire, Chronos.Site.SHULKER, Chronos.Mode.APPLY));
+        assertEquals(fire, Chronos.selectSleep(fire, Chronos.Site.CAMPFIRE, Chronos.Mode.APPLY));
+        assertTrue(Chronos.selectSleep(fire, Chronos.Site.CAMPFIRE, Chronos.Mode.OFF).isEmpty());
+        assertTrue(Chronos.selectSleep(all, null, Chronos.Mode.OFF).isEmpty());
+        assertThrows(IllegalArgumentException.class, () -> Chronos.selectSleep(all, Chronos.Site.HOPPER, Chronos.Mode.APPLY));
     }
 }

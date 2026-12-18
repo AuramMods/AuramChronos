@@ -122,7 +122,7 @@ public final class MachineDispatch {
         var state = chunk.getBlockState(pos);
         if (state != machine.getBlockState() || !machine.getType().isValid(state)) return false;
         boolean apply = runtime.mode(Site.DISPATCH) == Mode.APPLY;
-        if (SLEEP && apply && runtime.mode(Site.SLEEP) == Mode.APPLY
+        if (SLEEP && apply && runtime.sleepSites().contains(guard.site())
                 && ((Order) world).auramchronos$order() instanceof TickOrder<?> order) {
             var wake = ticket(machine);
             if (wake != null && order.park(wrapper, runtime.sleepCounts, wake) && start != 0)
@@ -136,7 +136,7 @@ public final class MachineDispatch {
     private static boolean scheduleDetector(LevelChunk chunk, DaylightDetectorBlockEntity detector, Object wrapper) {
         var world = chunk.getLevel();
         var runtime = scheduler(world);
-        if (runtime == null) return false;
+        if (runtime == null || !runtime.sleepSites().contains(Site.DETECTOR)) return false;
         long start = runtime.capturing() ? System.nanoTime() : 0;
         if (detector.getLevel() != world || detector.getType() != BlockEntityType.DAYLIGHT_DETECTOR
                 || !runtime.sleep(detector, world.getGameTime())) return false;

@@ -46,6 +46,14 @@ the list or changing sessions discards the sleep proofs. Other readers
 still see the whole list. Stands and unlit fires never park.
 `/chronos off sleep` restores visits. Restart without both flags to restore
 the original list classes.
+
+To isolate one rule, use `/chronos off sleep` then `/chronos apply sleep campfire`.
+Add `/chronos apply sleep shulker` or remove only that rule with
+`/chronos off sleep shulker`. `detector` works the same way for clocked wakes.
+These commands change which families may park, not their guards or dispatch.
+`/chronos apply sleep` selects all three. `/chronos status` reports `sleepSites`.
+Changing the selection starts a fresh session, so every ticker earns its ticket
+again. See the [family comparison](https://github.com/AuramMods/Auram/blob/main/docs/CHRONOS_LAB.md#isolate-sleep-by-family).
 This is a source-only scheduling experiment, not a recommendation to enable it.
 
 ## Continue development here

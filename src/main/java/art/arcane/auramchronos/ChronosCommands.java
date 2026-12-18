@@ -53,8 +53,17 @@ public final class ChronosCommands {
             var command = literal(mode.name().toLowerCase(Locale.ROOT)).executes(context -> change(context.getSource(), null, mode, null, null));
             for (Site site : Site.values()) {
                 if (site == Site.ROUTES && mode != Mode.OFF && mode != Mode.SHADOW) continue;
-                command.then(literal(site.name().toLowerCase(Locale.ROOT))
-                        .executes(context -> change(context.getSource(), site, mode, null, null)));
+                var selection = literal(site.name().toLowerCase(Locale.ROOT))
+                        .executes(context -> change(context.getSource(), site, mode, null, null));
+                if (site == Site.SLEEP && (mode == Mode.APPLY || mode == Mode.OFF)) {
+                    for (Site family : SLEEPERS) {
+                        selection.then(literal(family.name().toLowerCase(Locale.ROOT)).executes(context -> {
+                            configure(context.getSource().getServer(), site, mode, null, null, family);
+                            return status(context.getSource());
+                        }));
+                    }
+                }
+                command.then(selection);
             }
             root.then(command);
         }

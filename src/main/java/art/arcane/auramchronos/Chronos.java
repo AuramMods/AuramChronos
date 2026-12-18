@@ -29,9 +29,11 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.EnumMap;
+import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.UnaryOperator;
 
@@ -71,6 +73,21 @@ public final class Chronos {
     private final MachineReads reads = new MachineReads(this, catalog);
     final IdleTickers idle = new IdleTickers(catalog);
     final TickOrder.Counts sleepCounts = new TickOrder.Counts();
+    static final Set<Site> SLEEPERS = Set.of(Site.CAMPFIRE, Site.SHULKER, Site.DETECTOR);
+    private Set<Site> sleepers = Set.of();
+
+    public Set<Site> sleepSites() { return mode(Site.SLEEP) == Mode.APPLY ? sleepers : Set.of(); }
+
+    static Set<Site> selectSleep(Set<Site> previous, Site family, Mode mode) {
+        if (family == null) return mode == Mode.APPLY ? SLEEPERS : Set.of();
+        if (!SLEEPERS.contains(family) || mode != Mode.APPLY && mode != Mode.OFF)
+            throw new IllegalArgumentException("Expected apply/off sleep and a supported family");
+        var selected = EnumSet.noneOf(Site.class);
+        selected.addAll(previous);
+        if (mode == Mode.APPLY) selected.add(family);
+        else selected.remove(family);
+        return Set.copyOf(selected);
+    }
 
     public MachineReads reads() { return reads; }
     Mode mode(Site site) { return modes.get(site); }
@@ -373,7 +390,10 @@ public final class Chronos {
         if (forage != null) result.put("forage", forage.snapshot());
         if (capturing()) result.put("admissions", lane.admissions());
         if (routes != null) result.put("routes", routes.snapshot());
-        if (mode(Site.SLEEP) != Mode.OFF) result.put("sleep", sleepTotals());
+        if (mode(Site.SLEEP) != Mode.OFF) {
+            result.put("sleep", sleepTotals());
+            result.put("sleepSites", sleepSites());
+        }
         return result;
     }
 
@@ -383,7 +403,17 @@ public final class Chronos {
     }
 
     static void configure(MinecraftServer server, Site target, Mode mode, UnaryOperator<PredictionLane.Limits> adjust, Integer capture) {
+        configure(server, target, mode, adjust, capture, null);
+    }
+
+    static void configure(MinecraftServer server, Site target, Mode mode, UnaryOperator<PredictionLane.Limits> adjust,
+                          Integer capture, Site family) {
         var old = owner(server);
+        Set<Site> selected = old == null ? Set.of() : old.sleepSites();
+        if (target == Site.SLEEP) {
+            selected = selectSleep(selected, family, mode);
+            if (family != null) mode = selected.isEmpty() ? Mode.OFF : Mode.APPLY;
+        }
         var next = new EnumMap<Site, Mode>(Site.class);
         for (Site site : Site.values()) {
             Mode prior = old == null ? Mode.OFF : old.modes.get(site);
@@ -397,6 +427,7 @@ public final class Chronos {
         var runtime = start(server, enabled, limit, limits);
         if (runtime != null) {
             runtime.modes.putAll(next);
+            runtime.sleepers = selected;
             runtime.memo = old != null && old.memo;
             runtime.burst = old != null && old.burst;
         }
@@ -423,7 +454,7 @@ public final class Chronos {
                 + (navigation == null ? "" : " ground=" + stats.get(Site.GROUND).outcomes)
                 + (poi == null ? "" : " poi=" + poi.snapshot())
                 + (routes == null ? "" : " routes=" + stats.get(Site.ROUTES).outcomes)
-                + (mode(Site.SLEEP) == Mode.OFF ? "" : " sleep=" + sleepTotals())
+                + (mode(Site.SLEEP) == Mode.OFF ? "" : " sleepSites=" + sleepSites() + " sleep=" + sleepTotals())
                 + " memo=" + memo + " burst=" + burst + (ground == null ? "" : " terrain=" + ground.status());
     }
 
