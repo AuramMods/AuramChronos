@@ -175,8 +175,10 @@ windows did: first equip took 143.822 ms in window 0 and 54.750 ms in
 window 1. Map CPU was 97.818 and 29.268 ms. Neither tick recorded GC or
 generation. The cold run still missed the 100 ms target.
 
-Keep this in the smoke jar. Both paths include probe overhead and the same
-table allocation. Neither represents uninstrumented production. To assess a
+Keep this exact-position memo in the smoke jar. The later [survey trial](survey.md)
+shares geometry between different positions instead. Both paths here include
+probe overhead and the same table allocation. Neither represents
+uninstrumented production. To assess a
 future inline change, reverse the scored pairs in another launch and repeat
 the original order in a third. Include an ordinary no-map control, changing
 heights, travel over new terrain, multiple maps and lifecycle checks before

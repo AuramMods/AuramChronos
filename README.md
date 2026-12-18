@@ -37,6 +37,12 @@ The [blocked barrel comparison](https://github.com/AuramMods/Auram/blob/main/doc
 uses `src/smokeTest` only. It tests direct slot traversal after Forge declines
 an insertion. There is no production `slots` mode or cached inventory result.
 
+The [held map experiment](tools/survey.md) targets repeated biome arithmetic
+on level terrain, not explorer previews. Try `/chronos apply survey` and
+`/chronos workers 0` on a disposable server. Compare `workers 1` on a fresh
+map with the same coverage. Each configuration change starts a new session.
+Use `/chronos off` when finished. The site is excluded from global apply.
+
 1. **Phase 4, measure ordinary play.** [Check server profiles for candidate work](tools/README.md)
    before adding a worker. Use the [moving player comparison](https://github.com/AuramMods/Auram/blob/main/docs/CHRONOS_LAB.md#moving-player-and-furnace-menus)
    for machine changes. Hopper pickup reuses the shape, not the entity search.

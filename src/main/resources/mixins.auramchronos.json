@@ -12,6 +12,7 @@
     "minecraft.ChronosHopper",
     "minecraft.ChronosBottles",
     "minecraft.ChronosExplorer",
+    "minecraft.ChronosSurface",
     "minecraft.ChronosLifetime",
     "minecraft.ChronosRegionAccess",
     "minecraft.ChronosChunkAccess",

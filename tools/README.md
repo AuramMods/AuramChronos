@@ -143,6 +143,43 @@ Reverse the scored pairs by swapping the modes at 3 and 4, and at 7 and 8.
 CPU difference between the two native pairs. Full tick statistics include
 travel and first use. See the [measured results](held-map.md#biome-geometry).
 
+## Compare held map strips
+
+Build the production and smoke jars together. Run the [coordinate proof](#check-repeated-biome-calculations)
+first. Keep `proof`, `world`, `series`, `pack`, `chrono` and the `client_run`
+helper from that recipe. Use Bash and distinct output names. Each client
+must exit before the next one starts. Record competing game processes by
+launch. The smoke geometry probe only observes native calls in this proof.
+Leave it out of timing.
+
+```bash
+survey=(site=survey interact=true areas=2 machines=2 villagers=0 drops=0
+        ticks=420 warmup=100 stagger=true settled=true workshop=8)
+client_run survey-proof "${survey[@]}" capture=1024 mapProof=true \
+    modes=off,shadow1,apply0,apply1,apply2,apply4,off,apply1 \
+    heldMap=0,0,0,0,0,0,0,2 mapGeometry=NATIVE,NATIVE,NATIVE,NATIVE,NATIVE,NATIVE,NATIVE,NATIVE
+checked="$series/survey-proof/minecraft"
+check_survey() { PYTHONPATH="$pack/scripts" python3 -B "$chrono/tools/survey.py" "$proof" "$checked" "$@"; }
+check_survey > "$series/survey-proof.json"
+for trial in A B C; do
+    order=off,apply0,apply1,off,apply0,apply1,apply0,apply0,apply1,apply0,off
+    if [[ $trial == B ]]; then order=off,apply0,apply1,apply1,apply0,off,apply0,apply0,off,apply0,apply1; fi
+    client_run "survey-$trial" "${survey[@]}" capture=0 modes="$order" heldMap=0,0,0,0,0,0,0,0,0,0,0 || break
+    game="$series/survey-$trial/minecraft"
+    python3 "$pack/scripts/chronos_compare.py" "$game" --verify-visits || break
+    check_survey "$game" > "$series/survey-$trial.json" || break
+done
+```
+
+The checker compares the ordered block and quart positions and all image
+bytes in proof mode. Timing uses per-tick image hashes, machine completions,
+travel, menu opens, selected counts and lane accounting. `arms` pools original
+ticks from matched windows. `differencesMs` uses off minus inline, inline
+minus one worker and the absolute difference between two inline pairs.
+Compare `map_firstCpuMs` for the first equip, `map_subsequentCpuMs` for the
+next 419 updates and `owner` for the entire server window. A strip is not
+one map update. See the [measurements and limits](survey.md).
+
 ## Check a hopper's own inventory
 
 [Hopper contents](hopper-contents.md) compares the native emptiness test

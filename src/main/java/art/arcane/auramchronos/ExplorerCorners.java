@@ -68,22 +68,26 @@ final class ExplorerCorners implements Operations.Kernel<ExplorerCorners.Band, E
         for (int slot = 0; slot < offsets.length; slot++) {
             int quartX = band.quartX + (slot >> 1);
             int quartY = (slot & 1) - 1;
-            long state = LinearCongruentialGenerator.next(band.seed, quartX);
-            state = LinearCongruentialGenerator.next(state, quartY);
-            state = LinearCongruentialGenerator.next(state, quartZ);
-            state = LinearCongruentialGenerator.next(state, quartX);
-            state = LinearCongruentialGenerator.next(state, quartY);
-            state = LinearCongruentialGenerator.next(state, quartZ);
-            int rawX = (int) (state >>> 24) & 1023;
-            state = LinearCongruentialGenerator.next(state, band.seed);
-            int rawY = (int) (state >>> 24) & 1023;
-            state = LinearCongruentialGenerator.next(state, band.seed);
-            int rawZ = (int) (state >>> 24) & 1023;
-            offsets[slot] = rawX | rawY << 10 | rawZ << 20;
+            offsets[slot] = offsets(band.seed, quartX, quartY, quartZ);
         }
     }
 
-    private static double[] squaredOffsets(double fraction) {
+    static int offsets(long seed, int quartX, int quartY, int quartZ) {
+        long state = LinearCongruentialGenerator.next(seed, quartX);
+        state = LinearCongruentialGenerator.next(state, quartY);
+        state = LinearCongruentialGenerator.next(state, quartZ);
+        state = LinearCongruentialGenerator.next(state, quartX);
+        state = LinearCongruentialGenerator.next(state, quartY);
+        state = LinearCongruentialGenerator.next(state, quartZ);
+        int rawX = (int) (state >>> 24) & 1023;
+        state = LinearCongruentialGenerator.next(state, seed);
+        int rawY = (int) (state >>> 24) & 1023;
+        state = LinearCongruentialGenerator.next(state, seed);
+        int rawZ = (int) (state >>> 24) & 1023;
+        return rawX | rawY << 10 | rawZ << 20;
+    }
+
+    static double[] squaredOffsets(double fraction) {
         double[] values = new double[1024];
         for (int index = 0; index < values.length; index++) {
             double delta = fraction + (index / 1024.0 - .5) * .9;

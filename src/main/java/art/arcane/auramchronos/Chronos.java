@@ -37,8 +37,8 @@ import java.util.UUID;
 @Mod.EventBusSubscriber(modid = AuramChronos.MOD_ID)
 public final class Chronos {
     public enum Site {
-        FURNACE, SMOKER, DETECTOR, HOPPER, ITEMS, LIVING, GROUND, POI, PICKUP, BOTTLES, FORAGE, EXPLORER;
-        boolean explicit() { return this == GROUND || this == POI || this == PICKUP || this == BOTTLES || this == FORAGE || this == EXPLORER; }
+        FURNACE, SMOKER, DETECTOR, HOPPER, ITEMS, LIVING, GROUND, POI, PICKUP, BOTTLES, FORAGE, EXPLORER, SURVEY;
+        boolean explicit() { return this == GROUND || this == POI || this == PICKUP || this == BOTTLES || this == FORAGE || this == EXPLORER || this == SURVEY; }
     }
     public enum Mode { OFF, OBSERVE, SHADOW, APPLY }
     public record Span(int tick, long start, long end, String dimension, int chunkX, int chunkZ,
@@ -164,6 +164,12 @@ public final class Chronos {
     private PoiColumns poi;
     private ForageOrders forage;
     private ExplorerBands.Cache maps;
+    private SurfacePlan.Cache survey;
+
+    SurfacePlan.Cache survey() {
+        if (survey == null) survey = new SurfacePlan.Cache(lane, workers, new SurfaceCorners());
+        return survey;
+    }
 
     ExplorerBands.Cache maps() {
         if (maps == null) maps = new ExplorerBands.Cache(lane, workers);
