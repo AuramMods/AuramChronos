@@ -15,17 +15,18 @@ import java.util.function.UnaryOperator;
 
 public final class TickOrder<Entry> extends ArrayList<Entry> {
     static final class Counts {
-        private long parked, skipped, writes, lifecycle, resets, shifted;
+        private long parked, clockParks, skipped, writes, lifecycle, resets, shifted;
 
         Map<String, Long> snapshot() {
             return Map.of("parked", parked, "skipped", skipped, "writes", writes, "lifecycle", lifecycle,
-                    "resets", resets, "shifted", shifted);
+                    "resets", resets, "shifted", shifted, "clockParks", clockParks);
         }
     }
 
     private static final class Mask {
         private static final Wake[] EMPTY = new Wake[0];
         final BitSet asleep = new BitSet();
+        private BitSet eventOnly;
         private final BitSet removed = new BitSet();
         private Wake[] tickets = EMPTY;
         private int offset;
@@ -39,8 +40,17 @@ public final class TickOrder<Entry> extends ArrayList<Entry> {
             tickets[slot] = wake;
             wake.index = slot;
             wake.mask = this;
+            if (wake.clocked) {
+                if (eventOnly == null) eventOnly = (BitSet) asleep.clone();
+                counts.clockParks++;
+            } else if (eventOnly != null) eventOnly.set(slot);
             asleep.set(slot);
             counts.parked++;
+        }
+
+        int nextAwake(int slot, BooleanSupplier clockQuiet) {
+            BitSet skipped = eventOnly == null || clockQuiet.getAsBoolean() ? asleep : eventOnly;
+            return skipped.nextClearBit(slot);
         }
 
         void remove(int index) {
@@ -68,6 +78,10 @@ public final class TickOrder<Entry> extends ArrayList<Entry> {
                 wake.index = destination;
                 asleep.clear(slot);
                 asleep.set(destination);
+                if (eventOnly != null) {
+                    eventOnly.clear(slot);
+                    eventOnly.set(destination, !wake.clocked);
+                }
                 counts.shifted++;
             }
             removed.clear();
@@ -82,12 +96,18 @@ public final class TickOrder<Entry> extends ArrayList<Entry> {
             removed.clear();
             offset = 0;
             tickets = EMPTY;
+            eventOnly = null;
         }
     }
 
     public static final class Wake {
+        private final boolean clocked;
         private Mask mask;
         private int index;
+
+        public Wake() { this(false); }
+        private Wake(boolean clocked) { this.clocked = clocked; }
+        public static Wake onClock() { return new Wake(true); }
 
         public void inputChanged() { wake(true); }
 
@@ -96,6 +116,7 @@ public final class TickOrder<Entry> extends ArrayList<Entry> {
             if (index < mask.tickets.length && mask.tickets[index] == this) {
                 mask.tickets[index] = null;
                 mask.asleep.clear(index);
+                if (mask.eventOnly != null) mask.eventOnly.clear(index);
                 if (write) mask.counts.writes++;
                 else mask.counts.lifecycle++;
             }
@@ -127,7 +148,7 @@ public final class TickOrder<Entry> extends ArrayList<Entry> {
         return true;
     }
 
-    Iterator<Entry> pass(Counts counts, BooleanSupplier permitted) {
+    Iterator<Entry> pass(Counts counts, BooleanSupplier permitted, BooleanSupplier clockQuiet) {
         current = -1;
         if (mask.counts != counts || layout != modCount) {
             mask.reset();
@@ -144,7 +165,7 @@ public final class TickOrder<Entry> extends ArrayList<Entry> {
                 if (mask.asleep.get(slot)) {
                     if (mask.counts != counts || !permitted.getAsBoolean()) mask.reset();
                     else {
-                        int skipped = mask.asleep.nextClearBit(slot) - slot;
+                        int skipped = mask.nextAwake(slot, clockQuiet) - slot;
                         next += skipped;
                         counts.skipped += skipped;
                     }

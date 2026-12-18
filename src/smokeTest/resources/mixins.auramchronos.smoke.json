@@ -13,6 +13,7 @@
     "ChronosWorkshopProbe",
     "ChronosDispatchProbe",
     "ChronosOrderProbe",
+    "ChronosDetectorProbe",
     "ChronosTickerAccess",
     "ChronosCampfireProbe",
     "ChronosStandProbe",

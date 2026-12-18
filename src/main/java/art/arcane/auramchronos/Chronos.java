@@ -148,6 +148,11 @@ public final class Chronos {
                 && entry.binding().valid(view, time, entry.compute(entry.binding().capture(view)));
     }
 
+    boolean clockQuiet(Level world) {
+        return mode(Site.DETECTOR) == Mode.APPLY && catalog.active(blocks.detector)
+                && blocks.detector.compute(world.getGameTime());
+    }
+
     public boolean countdown(net.minecraft.world.level.block.entity.HopperBlockEntity hopper, int cooldown, boolean locked,
                              long time, java.util.function.Consumer<Quiet.Countdown> store) {
         if (modes.get(Site.HOPPER) != Mode.APPLY || !catalog.active(blocks.hopper)) return false;

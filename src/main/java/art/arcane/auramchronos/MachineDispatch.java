@@ -1,14 +1,19 @@
 package art.arcane.auramchronos;
 
 import art.arcane.auramchronos.mixin.minecraft.ChronosTimings;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.NonNullList;
 import net.minecraft.util.profiling.InactiveProfiler;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntityTicker;
+import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.entity.CampfireBlockEntity;
+import net.minecraft.world.level.block.entity.DaylightDetectorBlockEntity;
 import net.minecraft.world.level.block.entity.TickingBlockEntity;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraftforge.server.timings.TimeTracker;
 
@@ -33,6 +38,13 @@ public final class MachineDispatch {
 
     public interface Sleeper {
         TickOrder.Wake auramchronos$ticket();
+    }
+
+    public record Detector(BlockEntityTicker<DaylightDetectorBlockEntity> original)
+            implements BlockEntityTicker<DaylightDetectorBlockEntity> {
+        @Override public void tick(Level world, BlockPos pos, BlockState state, DaylightDetectorBlockEntity detector) {
+            original.tick(world, pos, state, detector);
+        }
     }
 
     static final class Slots extends NonNullList<ItemStack> {
@@ -91,10 +103,13 @@ public final class MachineDispatch {
 
     public static Iterator<TickingBlockEntity> pass(Level world, TickOrder<TickingBlockEntity> order) {
         var runtime = scheduler(world);
-        return order.pass(runtime == null ? null : runtime.sleepCounts, () -> scheduler(world) == runtime);
+        return order.pass(runtime == null ? null : runtime.sleepCounts, () -> scheduler(world) == runtime,
+                () -> runtime.clockQuiet(world));
     }
 
     public static boolean skip(LevelChunk chunk, BlockEntity machine, BlockEntityTicker<?> ticker, Object wrapper) {
+        if (SLEEP && ticker instanceof Detector && machine instanceof DaylightDetectorBlockEntity detector)
+            return scheduleDetector(chunk, detector, wrapper);
         if (!(ticker instanceof IdleTickers.Guard<?> guard)) return false;
         var world = chunk.getLevel();
         var runtime = Chronos.current(world, Site.DISPATCH);
@@ -116,5 +131,23 @@ public final class MachineDispatch {
         if (start != 0) runtime.record(world, pos, machine, Site.DISPATCH, start, System.nanoTime(), 1,
                 operation, "QUIET", apply ? "dispatch-skipped" : "would-skip");
         return apply;
+    }
+
+    private static boolean scheduleDetector(LevelChunk chunk, DaylightDetectorBlockEntity detector, Object wrapper) {
+        var world = chunk.getLevel();
+        var runtime = scheduler(world);
+        if (runtime == null) return false;
+        long start = runtime.capturing() ? System.nanoTime() : 0;
+        if (detector.getLevel() != world || detector.getType() != BlockEntityType.DAYLIGHT_DETECTOR
+                || !runtime.sleep(detector, world.getGameTime())) return false;
+        var pos = detector.getBlockPos();
+        var state = detector.getBlockState();
+        if (!state.is(Blocks.DAYLIGHT_DETECTOR) || state != chunk.getBlockState(pos) || !detector.getType().isValid(state)
+                || !(((Order) world).auramchronos$order() instanceof TickOrder<?> order)) return false;
+        var wake = ticket(detector);
+        if (wake == null || !order.park(wrapper, runtime.sleepCounts, wake)) return false;
+        if (start != 0) runtime.record(world, pos, detector, Site.SLEEP, start, System.nanoTime(), 1,
+                "cadence", "GAME_TIME_AT_CALL", "parked");
+        return true;
     }
 }

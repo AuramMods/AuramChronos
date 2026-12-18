@@ -16,7 +16,7 @@ public class TickOrderTest {
     private final TickOrder.Counts counts = new TickOrder.Counts();
     private final TickOrder.Wake wake = new TickOrder.Wake();
 
-    private Iterator<String> pass() { return list.pass(counts, () -> true); }
+    private Iterator<String> pass() { return list.pass(counts, () -> true, () -> true); }
 
     private List<String> drain(Iterator<String> iterator) {
         var result = new ArrayList<String>();
@@ -81,9 +81,60 @@ public class TickOrderTest {
         while (cursor.hasNext()) assertTrue(list.park(cursor.next(), counts, new TickOrder.Wake()));
         list.add("active");
         int[] checks = {0};
-        assertEquals(List.of("active"), drain(list.pass(counts, () -> ++checks[0] == 1)));
+        assertEquals(List.of("active"), drain(list.pass(counts, () -> ++checks[0] == 1,
+                () -> { throw new AssertionError("No clocked entries"); })));
         assertEquals(1, checks[0]);
         assertEquals(1024L, (long) counts.snapshot().get("skipped"));
+    }
+
+    @Test public void repeatedBoundariesVisitOnlyClockedSlotsInNativeOrder() {
+        list.addAll(List.of("lid", "clock1", "fire", "clock2", "tail"));
+        var cursor = pass();
+        while (cursor.hasNext()) {
+            var entry = cursor.next();
+            if (!entry.equals("tail")) assertTrue(list.park(entry, counts,
+                    entry.startsWith("clock") ? TickOrder.Wake.onClock() : new TickOrder.Wake()));
+        }
+        for (long time : new long[]{19, 20, 20, 21, 105, -20, 0, Long.MAX_VALUE}) {
+            var expected = time % 20 == 0 ? List.of("clock1", "clock2", "tail") : List.of("tail");
+            assertEquals(expected, drain(list.pass(counts, () -> true, () -> time % 20 != 0)));
+        }
+        assertEquals(2L, (long) counts.snapshot().get("clockParks"));
+        assertEquals(24L, (long) counts.snapshot().get("skipped"));
+    }
+
+    @Test public void earlierTickerCanChangeTheClockAndWakeALaterGroup() {
+        list.addAll(List.of("early", "writer", "late", "end"));
+        var cursor = pass();
+        assertTrue(list.park(cursor.next(), counts, TickOrder.Wake.onClock()));
+        assertEquals("writer", cursor.next());
+        assertTrue(list.park(cursor.next(), counts, TickOrder.Wake.onClock()));
+        assertTrue(list.park(cursor.next(), counts, wake));
+        boolean[] quiet = {true};
+        cursor = list.pass(counts, () -> true, () -> quiet[0]);
+        assertEquals("writer", cursor.next());
+        quiet[0] = false;
+        assertEquals(List.of("late"), drain(cursor));
+        cursor = list.pass(counts, () -> true, () -> quiet[0]);
+        assertEquals("early", cursor.next());
+        cursor.remove();
+        assertEquals("writer", cursor.next());
+        quiet[0] = true;
+        assertFalse(cursor.hasNext());
+        assertEquals(List.of("writer", "late"), drain(list.pass(counts, () -> true, () -> false)));
+        wake.inputChanged();
+        assertEquals(List.of("writer", "end"), drain(pass()));
+    }
+
+    @Test public void contiguousClockTicketsUseOneDecisionUntilInterrupted() {
+        for (int index = 0; index < 2048; index++) list.add("sensor");
+        var cursor = pass();
+        while (cursor.hasNext()) assertTrue(list.park(cursor.next(), counts, TickOrder.Wake.onClock()));
+        int[] calls = {0};
+        assertFalse(list.pass(counts, () -> true, () -> ++calls[0] == 1).hasNext());
+        assertEquals(1, calls[0]);
+        assertEquals(list, drain(list.pass(counts, () -> false, () -> true)));
+        assertEquals(list, drain(pass()));
     }
 
     @Test public void nativeRemovalKeepsTheSuccessorAsleepUntilItsOwnWake() {
@@ -199,15 +250,16 @@ public class TickOrderTest {
         for (int round = 0; round < 200; round++) {
             for (int index = 0; index < (round == 0 ? 1024 : 12); index++) {
                 order.add(tickets.size());
-                tickets.add(new TickOrder.Wake());
+                tickets.add(tickets.size() % 3 == 0 ? TickOrder.Wake.onClock() : new TickOrder.Wake());
                 awake.add(true);
             }
             var expected = new ArrayList<>(order);
-            var cursor = order.pass(counts, () -> true);
+            boolean quiet = round % 4 != 0;
+            var cursor = order.pass(counts, () -> true, () -> quiet);
             var reference = expected.iterator();
             while (reference.hasNext()) {
                 Integer entry = reference.next();
-                if (!awake.get(entry)) continue;
+                if (!awake.get(entry) && (quiet || entry % 3 != 0)) continue;
                 assertSame(entry, cursor.next());
                 int target = random.nextInt(tickets.size());
                 tickets.get(target).inputChanged();
@@ -248,14 +300,14 @@ public class TickOrderTest {
     @Test public void disableOrObserverDuringPassRestoresRemainingCalls() {
         prepare();
         boolean[] enabled = {true};
-        var cursor = list.pass(counts, () -> enabled[0]);
+        var cursor = list.pass(counts, () -> enabled[0], () -> true);
         assertEquals("before", cursor.next());
         enabled[0] = false;
         assertEquals(List.of("fire", "after"), drain(cursor));
         assertEquals(list, drain(pass()));
         cursor = pass();
         assertTrue(list.park(cursor.next(), counts, wake));
-        assertEquals(list, drain(list.pass(new TickOrder.Counts(), () -> true)));
-        assertEquals(list, drain(list.pass(null, () -> false)));
+        assertEquals(list, drain(list.pass(new TickOrder.Counts(), () -> true, () -> true)));
+        assertEquals(list, drain(list.pass(null, () -> false, () -> true)));
     }
 }

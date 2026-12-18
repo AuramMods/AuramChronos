@@ -166,6 +166,7 @@ public final class ChronosWorkshop {
 
     public static void outer(BlockEntity machine) {
         if (!(machine.getLevel() instanceof ServerLevel world)) return;
+        if (machine instanceof net.minecraft.world.level.block.entity.DaylightDetectorBlockEntity) ChronosLab.detectorVisit(machine);
         var cost = cost(world, machine);
         if (cost == null) return;
         if (cost.outer == null) cost.outer = new java.util.LinkedHashMap<>();

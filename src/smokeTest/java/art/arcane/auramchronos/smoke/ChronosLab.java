@@ -84,6 +84,15 @@ public final class ChronosLab {
     private int step = -40, phase;
     private BlockPos observationStand;
     private Chronos runtime;
+    private CadenceReplay cadence;
+
+    static void detectorVisit(net.minecraft.world.level.block.entity.BlockEntity machine) {
+        if (lab != null && lab.cadence != null) lab.cadence.visit(machine);
+    }
+
+    public static void detectorUpdate(ServerLevel world, BlockPos pos) {
+        if (lab != null && lab.cadence != null) lab.cadence.update(world, pos);
+    }
     private CompletableFuture<Void> reload;
     private final com.sun.management.OperatingSystemMXBean process = (com.sun.management.OperatingSystemMXBean) ManagementFactory.getOperatingSystemMXBean();
     private final com.sun.management.ThreadMXBean threads = (com.sun.management.ThreadMXBean) ManagementFactory.getThreadMXBean();
@@ -558,6 +567,10 @@ public final class ChronosLab {
                 MachineReplay.dispatch(world, bases.get(0).pos.above(23), states);
             if (step == warmup && Boolean.getBoolean("lab.orderReplay"))
                 new OrderReplay(world, bases.get(0).pos.above(24), states);
+            if (step == warmup && Boolean.getBoolean("lab.cadenceReplay")) {
+                cadence = new CadenceReplay();
+                for (var base : bases) cadence.install(world, base.pos.above(28));
+            }
             if (step == warmup && Boolean.getBoolean("lab.parity")) {
                 blockControls(world, bases.get(0).pos);
                 CookingReplay.run(world, bases.get(0).pos.above(20), states);
@@ -598,6 +611,7 @@ public final class ChronosLab {
         sensorNanos = sensorCpu = 0;
         for (var base : bases) exercise(world, base);
         if (workshop != null) workshop.change(world, step - warmup);
+        if (cadence != null) cadence.change(world, step - warmup);
         for (var village : villages) village.tick(world, step >= warmup ? step - warmup : step);
         if (searchDemand != null) searchDemand.start(observed);
         if (navigation != null && step % 5 == 0) {
@@ -664,6 +678,7 @@ public final class ChronosLab {
                     return;
                 }
                 WorkshopSwitchback.configureMachines(server, mode);
+                if (Boolean.getBoolean("lab.cadenceReplay")) commands(server, mode + " detector");
                 commands(server, "workers " + workers, "capture " + capture);
                 runtime = Chronos.current(server.overworld(), Chronos.Site.PICKUP);
                 return;
@@ -738,6 +753,7 @@ public final class ChronosLab {
             stages = null;
             if (Boolean.getBoolean("lab.parity")) for (var base : bases) observe(server.overworld(), base);
             if (workshop != null) workshop.observe(step - warmup);
+            if (cadence != null) cadence.observe(server.overworld(), step - warmup);
             if (heldMap != null) heldMap.observe(step - warmup);
             if (switchback != null) switchback.verify(server.overworld(), step - warmup);
         }
@@ -748,6 +764,10 @@ public final class ChronosLab {
             reload = null;
         }
         String prefix = phase + "-" + modes[phase];
+        if (cadence != null) {
+            Files.writeString(Path.of(prefix + "-cadence.json"), new Gson().toJson(cadence.samples));
+            cadence = null;
+        }
         if (searchDemand != null) {
             Files.writeString(Path.of(prefix + "-searches.json"), new Gson().toJson(searchDemand));
             searchDemand = null;
