@@ -588,9 +588,7 @@ public final class ChronosLab {
                 runtime = Chronos.current(server.overworld(), Chronos.Site.ITEMS);
                 return;
             }
-            if ((site.equals("forage") || site.equals("explorer")) && Boolean.getBoolean("lab.combined")) {
-                commands(server, "apply pickup", "apply bottles");
-            }
+            if (ChronosWorkshop.COMBINED) WorkshopSwitchback.configureMachines(server, "apply");
             if (ChronosWorkshop.RACK) {
                 if (mode.equals("bound")) mode = "apply";
                 else commands(server, mode + " sleep");

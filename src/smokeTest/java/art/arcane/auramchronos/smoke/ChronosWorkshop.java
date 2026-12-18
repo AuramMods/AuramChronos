@@ -116,7 +116,11 @@ public final class ChronosWorkshop {
     private static final boolean CENSUS = Boolean.getBoolean("lab.census");
     static final boolean IDLE = "idle".equals(System.getProperty("lab.site"));
     static final boolean RACK = "rack".equals(System.getProperty("lab.site"));
-    static final boolean SCHEDULER = "workshop".equals(System.getProperty("lab.site")) && Boolean.getBoolean("lab.scheduler");
+    static final boolean COMBINED = Boolean.getBoolean("lab.combined") && switch (System.getProperty("lab.site", "")) {
+        case "explorer", "forage" -> true;
+        default -> false;
+    };
+    static final boolean SCHEDULER = Boolean.getBoolean("lab.scheduler") && (COMBINED || "workshop".equals(System.getProperty("lab.site")));
     private static final boolean SELECTIVE = System.getProperty("lab.censusWindows") != null;
     private final BitSet censusWindows = new BitSet();
     private boolean measuring;

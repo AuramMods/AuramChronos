@@ -3,13 +3,13 @@ package art.arcane.auramchronos.api;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
-import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.concurrent.PriorityBlockingQueue;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReferenceArray;
 import java.util.concurrent.atomic.LongAdder;
 import java.lang.management.ManagementFactory;
 import java.util.function.Supplier;
@@ -59,6 +59,7 @@ public final class PredictionLane implements AutoCloseable {
         private final Input input;
         private volatile Answer<Result> answer;
         private volatile boolean retired;
+        private Batch batch;
         private boolean consumed;
         private long cpu;
 
@@ -118,15 +119,43 @@ public final class PredictionLane implements AutoCloseable {
     }
 
     private final Thread owner = Thread.currentThread();
-    private record Group(Area area, int deadline, int inherited) {}
-    private record Batch(ArrayList<Ticket<?, ?>> tickets) implements Runnable {
+    private static final class Batch implements Runnable {
+        private final AtomicReferenceArray<Ticket<?, ?>> tickets;
+
+        Batch(ArrayList<Ticket<?, ?>> jobs, int start, int end) {
+            tickets = new AtomicReferenceArray<>(end - start);
+            for (int index = start; index < end; index++) {
+                var ticket = jobs.get(index);
+                ticket.batch = this;
+                tickets.set(index - start, ticket);
+            }
+        }
+
+        Ticket<?, ?> first() {
+            for (int index = 0; index < tickets.length(); index++) {
+                var ticket = tickets.get(index);
+                if (ticket != null) return ticket;
+            }
+            return null;
+        }
+
+        boolean cancel(Ticket<?, ?> ticket) {
+            for (int index = 0; index < tickets.length(); index++) {
+                if (tickets.compareAndSet(index, ticket, null)) return true;
+            }
+            return false;
+        }
+
         @Override public void run() {
-            for (int index = 0; index < tickets.size(); index++) tickets.set(index, null).run();
+            for (int index = 0; index < tickets.length(); index++) {
+                var ticket = tickets.getAndSet(index, null);
+                if (ticket != null) ticket.run();
+            }
         }
     }
 
     private static Ticket<?, ?> first(Runnable task) {
-        return task instanceof Batch batch ? batch.tickets.get(0) : (Ticket<?, ?>) task;
+        return task instanceof Batch batch ? batch.first() : (Ticket<?, ?>) task;
     }
     private final Limits limits;
     private final Capacity capacity = new Capacity();
@@ -218,25 +247,25 @@ public final class PredictionLane implements AutoCloseable {
     public int dispatchGrouped(Operations.Behavior<?, ?> kernel) {
         checkOwner();
         if (staged.isEmpty()) return 0;
-        staged.sort(null);
-        var groups = new LinkedHashMap<Group, ArrayList<Ticket<?, ?>>>();
-        staged.removeIf(job -> {
-            if (job.kernel != kernel) return false;
-            Priority priority = job.priority;
-            var key = new Group(priority.area, priority.deadline, priority.inherited);
-            groups.computeIfAbsent(key, ignored -> new ArrayList<>(4)).add(job);
-            return true;
-        });
+        var jobs = new ArrayList<Ticket<?, ?>>();
+        staged.removeIf(job -> job.kernel == kernel && jobs.add(job));
+        jobs.sort(null);
         int batches = 0;
-        for (var group : groups.values()) {
-            for (int start = 0; start < group.size(); start += 4) {
-                int end = Math.min(start + 4, group.size());
-                if (end == start + 1) executor.execute(group.get(start));
-                else {
-                    executor.execute(new Batch(new ArrayList<>(group.subList(start, end))));
-                    batches++;
-                }
+        for (int start = 0; start < jobs.size();) {
+            var head = jobs.get(start);
+            int end = start + 1;
+            while (end < jobs.size() && end < start + 4) {
+                var next = jobs.get(end).priority;
+                if (!head.priority.area.equals(next.area) || head.priority.deadline != next.deadline
+                        || head.priority.inherited != next.inherited) break;
+                end++;
             }
+            if (end == start + 1) executor.execute(head);
+            else {
+                executor.execute(new Batch(jobs, start, end));
+                batches++;
+            }
+            start = end;
         }
         return batches;
     }
@@ -282,10 +311,18 @@ public final class PredictionLane implements AutoCloseable {
         crowded.remove(ticket.priority.area);
         ticket.retired = true;
         if (ticket.answer == null) cancelled++;
-        if ((staged.remove(ticket) || executor != null && executor.remove(ticket))
-                && ticket.started.compareAndSet(false, true)) ticket.release();
+        if (!ticket.started.get() && unschedule(ticket) && ticket.started.compareAndSet(false, true)) ticket.release();
         ticket.release();
         areas.compute(ticket.priority.area, (area, count) -> count == 1 ? null : count - 1);
+    }
+
+    private boolean unschedule(Ticket<?, ?> ticket) {
+        var batch = ticket.batch;
+        if (batch == null) return staged.remove(ticket) || executor != null && executor.remove(ticket);
+        boolean queued = executor.remove(batch);
+        boolean removed = batch.cancel(ticket);
+        if (queued && !closed && batch.first() != null) executor.execute(batch);
+        return removed;
     }
 
     public void expire(int tick) {

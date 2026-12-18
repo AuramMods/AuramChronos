@@ -27,13 +27,15 @@ public class PredictionLaneTest {
             var tickets = new ArrayList<Ticket<Integer, Integer>>();
             for (int index = 0; index < 8; index++) {
                 int value = index;
-                tickets.add(lane.offer(index, 1, area(index < 6 ? 1 : 2), 100, kernel, () -> value));
+                var priority = index < 4 ? new Priority(area(1).area(), 2, 0, 1) : area(2);
+                tickets.add(lane.offer(index, 1, priority, 100, kernel, () -> value));
             }
-            assertEquals(3, lane.dispatchGrouped(kernel));
+            assertEquals(2, lane.dispatchGrouped(kernel));
             assertTrue(started.await(3, TimeUnit.SECONDS));
             assertTrue(lane.retire(1, tickets.get(1)));
             assertTrue(lane.retire(4, tickets.get(4)));
-            assertEquals(800, lane.status().bytes());
+            assertEquals(600, lane.status().bytes());
+            assertEquals(6, lane.status().held());
             assertNull(tickets.get(3).ready());
             gate.countDown();
             while (tickets.get(5).ready() == null || tickets.get(7).ready() == null) Thread.yield();
@@ -46,6 +48,116 @@ public class PredictionLaneTest {
             while (lane.status().held() != 0) Thread.yield();
             assertEquals(0, lane.status().bytes());
         } finally { gate.countDown(); }
+    }
+
+    @Test(timeout = 10000) public void expiredBatchesFreeSlotsBeforeTheWorkerCanDrainThem() throws Exception {
+        var started = new CountDownLatch(1);
+        var gate = new CountDownLatch(1);
+        var calls = new java.util.concurrent.ConcurrentLinkedQueue<Integer>();
+        Operations.Kernel<Integer, Integer> kernel = value -> {
+            calls.add(value);
+            return value == 0 ? hold(started, gate) : value;
+        };
+        try (var lane = new PredictionLane(new Limits(1, 8, 800, 8, 8, Long.MAX_VALUE))) {
+            for (int index = 0; index < 8; index++) {
+                int value = index;
+                lane.offer(index, 1, area(1), 100, kernel, () -> value);
+            }
+            assertEquals(2, lane.dispatchGrouped(kernel));
+            assertTrue(started.await(3, TimeUnit.SECONDS));
+            lane.expire(22);
+            var state = lane.status();
+            assertEquals(8, state.expired());
+            assertEquals(1, state.held());
+            assertEquals(100, state.bytes());
+            assertEquals(0, state.queue());
+            var urgent = lane.offer(0, 22, new Priority(area(2).area(), 22, 0, 0), 700, kernel, () -> 42);
+            assertNotNull(urgent);
+            lane.dispatch();
+            gate.countDown();
+            while (urgent.ready() == null) Thread.yield();
+            assertEquals(List.of(0, 42), List.copyOf(calls));
+            assertTrue(lane.consume(0, urgent));
+            lane.retire(0, urgent);
+            while (lane.status().held() != 0) Thread.yield();
+            assertEquals(0, lane.status().bytes());
+        } finally { gate.countDown(); }
+    }
+
+    @Test(timeout = 10000) public void groupingPreservesCrossChunkPriorityRounds() throws Exception {
+        var order = new ArrayList<Integer>();
+        var done = new CountDownLatch(6);
+        Operations.Kernel<Integer, Integer> kernel = value -> {
+            order.add(value);
+            done.countDown();
+            return value;
+        };
+        try (var lane = new PredictionLane(new Limits(1, 6, 600, 6, 6, Long.MAX_VALUE))) {
+            for (int index : List.of(1, 2, 3, 4, 5, 6)) {
+                lane.offer(index, 1, area(index < 5 ? 1 : 2), 100, kernel, () -> index);
+            }
+            lane.dispatchGrouped(kernel);
+            assertTrue(done.await(5, TimeUnit.SECONDS));
+            assertEquals(List.of(1, 5, 2, 6, 3, 4), order);
+        }
+    }
+
+    @Test(timeout = 10000) public void cancellingBatchHeadYieldsToAnotherChunksFirstTurn() throws Exception {
+        var started = new CountDownLatch(1);
+        var gate = new CountDownLatch(1);
+        var done = new CountDownLatch(2);
+        var order = new ArrayList<Integer>();
+        Operations.Kernel<Integer, Integer> kernel = value -> {
+            order.add(value);
+            done.countDown();
+            return value;
+        };
+        try (var lane = new PredictionLane(new Limits(1, 4, 400, 4, 4, Long.MAX_VALUE))) {
+            lane.offer(0, 1, area(3), 100, value -> hold(started, gate), () -> 0);
+            lane.dispatch();
+            assertTrue(started.await(3, TimeUnit.SECONDS));
+            var head = lane.offer(1, 1, area(1), 100, kernel, () -> 1);
+            lane.offer(2, 1, area(1), 100, kernel, () -> 2);
+            assertEquals(1, lane.dispatchGrouped(kernel));
+            lane.offer(3, 1, area(2), 100, kernel, () -> 3);
+            lane.dispatch();
+            assertTrue(lane.retire(1, head));
+            gate.countDown();
+            assertTrue(done.await(3, TimeUnit.SECONDS));
+            assertEquals(List.of(3, 2), order);
+        } finally { gate.countDown(); }
+    }
+
+    @Test(timeout = 10000) public void closeReleasesUnclaimedMembersOfRunningAndQueuedBatches() throws Exception {
+        var started = new CountDownLatch(1);
+        var gate = new CountDownLatch(1);
+        var calls = new java.util.concurrent.ConcurrentLinkedQueue<Integer>();
+        Operations.Kernel<Integer, Integer> kernel = value -> {
+            calls.add(value);
+            return value == 0 ? hold(started, gate) : value;
+        };
+        var lane = new PredictionLane(new Limits(1, 8, 800, 8, 8, Long.MAX_VALUE));
+        try {
+            var first = lane.offer(0, 1, area(1), 100, kernel, () -> 0);
+            for (int index = 1; index < 8; index++) {
+                int value = index;
+                lane.offer(index, 1, area(1), 100, kernel, () -> value);
+            }
+            assertEquals(2, lane.dispatchGrouped(kernel));
+            assertTrue(started.await(3, TimeUnit.SECONDS));
+            lane.close();
+            assertEquals(1, lane.status().held());
+            assertEquals(100, lane.status().bytes());
+            assertEquals(0, lane.status().queue());
+            gate.countDown();
+            while (lane.status().held() != 0) Thread.yield();
+            assertEquals(0, lane.status().bytes());
+            assertNull(first.ready());
+            assertEquals(List.of(0), List.copyOf(calls));
+        } finally {
+            gate.countDown();
+            lane.close();
+        }
     }
 
     @Test public void cacheYieldsOnPressure() {
