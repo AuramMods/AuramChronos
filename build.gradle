@@ -1,0 +1,94 @@
+plugins {
+    id 'net.minecraftforge.gradle' version '[6.0,6.2)'
+    id 'org.spongepowered.mixin' version '0.7.+'
+}
+
+group = 'art.arcane.auramchronos'
+version = mod_version
+java.toolchain.languageVersion = JavaLanguageVersion.of(17)
+
+minecraft {
+    mappings channel: 'official', version: minecraft_version
+    accessTransformer = file('src/smokeTest/resources/META-INF/accesstransformer.cfg')
+}
+
+sourceSets {
+    smokeTest {
+        compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath
+    }
+}
+configurations.smokeTestAnnotationProcessor.extendsFrom(configurations.annotationProcessor)
+tasks.named('processSmokeTestResources', ProcessResources) {
+    inputs.property 'mod_version', mod_version
+    filesMatching('META-INF/mods.toml') { expand mod_version: project.version }
+}
+
+mixin {
+    add sourceSets.main, 'auramchronos.refmap.json'
+    add sourceSets.smokeTest, 'auramchronos-smoke.refmap.json'
+    config 'mixins.auramchronos.json'
+}
+
+repositories {
+    ivy {
+        name = 'Auram pack pinned mods'
+        url = 'https://raw.githubusercontent.com/AuramMods/Auram'
+        patternLayout { artifact '[revision]/minecraft/mods/[artifact].[ext]' }
+        metadataSources { artifact() }
+        content { includeGroup 'auram.pack' }
+    }
+}
+
+jarJar.enable()
+dependencies {
+    minecraft "net.minecraftforge:forge:${minecraft_version}-${forge_version}"
+    annotationProcessor 'org.spongepowered:mixin:0.8.5:processor'
+    compileOnly(annotationProcessor('io.github.llamalad7:mixinextras-common:0.5.0'))
+    implementation(jarJar('io.github.llamalad7:mixinextras-forge:0.5.0')) {
+        jarJar.ranged(it, '[0.5.0,)')
+    }
+    compileOnly(fg.deobf('auram.pack:sable-forge-1.20.1-2.0.5-port.1:4ca464af7702b9dc926ffe69a95b394f643eb001') { transitive = false })
+    smokeTestCompileOnly('auram.pack:AuramAdapt-3.0.7:4a9b05e974e5f605c9b660c472aa65bc068ac683') { transitive = false }
+    testImplementation 'junit:junit:4.13.2'
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+    options.incremental = false
+}
+['compileJava', 'compileSmokeTestJava'].each { compileName ->
+    tasks.named(compileName, JavaCompile).configure {
+        outputs.file(layout.buildDirectory.file("tmp/${compileName}/${compileName}-refmap.json"))
+        outputs.file(layout.buildDirectory.file("tmp/${compileName}/${compileName}-mappings.tsrg"))
+    }
+}
+
+tasks.named('jar', Jar) {
+    archiveClassifier = 'slim'
+    exclude 'auramchronos-smoke.refmap.json'
+    manifest.attributes('Implementation-Title': project.name, 'Implementation-Version': project.version,
+            'MixinConfigs': 'mixins.auramchronos.json')
+    finalizedBy 'reobfJar'
+}
+tasks.named('jarJar') {
+    archiveClassifier = ''
+    exclude 'auramchronos-smoke.refmap.json'
+    manifest.from(tasks.jar.manifest)
+    finalizedBy 'reobfJarJar'
+}
+tasks.register('smokeTestJar', Jar) {
+    from sourceSets.smokeTest.output
+    archiveClassifier = 'smoke-test'
+    exclude 'auramchronos.refmap.json'
+    manifest.attributes('Implementation-Version': project.version, 'MixinConfigs': 'mixins.auramchronos.smoke.json')
+    finalizedBy 'reobfSmokeTestJar'
+}
+reobf {
+    jarJar {
+        extraMappings.from layout.buildDirectory.file('tmp/compileJava/compileJava-mappings.tsrg')
+    }
+    smokeTestJar {
+        extraMappings.from layout.buildDirectory.file('tmp/compileSmokeTestJava/compileSmokeTestJava-mappings.tsrg')
+    }
+}
+tasks.named('check') { dependsOn 'reobfSmokeTestJar' }

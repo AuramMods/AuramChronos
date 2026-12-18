@@ -1,0 +1,101 @@
+package art.arcane.auramchronos;
+
+import com.mojang.brigadier.arguments.IntegerArgumentType;
+import com.mojang.brigadier.arguments.BoolArgumentType;
+import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.network.chat.Component;
+import net.minecraftforge.event.RegisterCommandsEvent;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.fml.common.Mod;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Locale;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+import static art.arcane.auramchronos.Chronos.*;
+import static net.minecraft.commands.Commands.*;
+
+@Mod.EventBusSubscriber(modid = AuramChronos.MOD_ID)
+public final class ChronosCommands {
+    private static final AtomicBoolean WRITING = new AtomicBoolean();
+    private static volatile String exportStatus = "No exports";
+
+    @SubscribeEvent public static void register(RegisterCommandsEvent event) {
+        var root = literal("chronos").requires(source -> source.hasPermission(2))
+                .executes(context -> status(context.getSource()))
+                .then(literal("status").executes(context -> status(context.getSource())))
+                .then(literal("ground-burst").then(argument("enabled", BoolArgumentType.bool()).executes(context -> {
+                    burst(context.getSource().getServer(), BoolArgumentType.getBool(context, "enabled"));
+                    return status(context.getSource());
+                })))
+                .then(literal("ground-memo").then(argument("enabled", BoolArgumentType.bool()).executes(context -> {
+                    memo(context.getSource().getServer(), BoolArgumentType.getBool(context, "enabled"));
+                    return status(context.getSource());
+                })))
+                .then(literal("reset").executes(context -> change(context.getSource(), null, null, null, null)))
+                .then(literal("workers").then(argument("count", IntegerArgumentType.integer(0, 32)).executes(context ->
+                        change(context.getSource(), null, null, IntegerArgumentType.getInteger(context, "count"), null))))
+                .then(literal("capture").then(argument("limit", IntegerArgumentType.integer(0, 65536)).executes(context ->
+                        change(context.getSource(), null, null, null, IntegerArgumentType.getInteger(context, "limit")))))
+                .then(literal("inspect").then(argument("x", IntegerArgumentType.integer()).then(argument("z", IntegerArgumentType.integer())
+                        .executes(context -> inspect(context.getSource(), IntegerArgumentType.getInteger(context, "x"),
+                                IntegerArgumentType.getInteger(context, "z"))))))
+                .then(literal("export").executes(context -> export(context.getSource())));
+        for (Mode mode : Mode.values()) {
+            var command = literal(mode.name().toLowerCase(Locale.ROOT)).executes(context -> change(context.getSource(), null, mode, null, null));
+            for (Site site : Site.values()) command.then(literal(site.name().toLowerCase(Locale.ROOT))
+                    .executes(context -> change(context.getSource(), site, mode, null, null)));
+            root.then(command);
+        }
+        event.getDispatcher().register(root);
+    }
+
+    private static int change(CommandSourceStack source, Site site, Mode mode, Integer workers, Integer capture) {
+        if (mode == null && owner(source.getServer()) == null) return reply(source, "Chronos is off. Select observe, shadow or apply first.");
+        configure(source.getServer(), site, mode, workers, capture);
+        return status(source);
+    }
+
+    private static int status(CommandSourceStack source) {
+        var runtime = owner(source.getServer());
+        return reply(source, (runtime == null ? "Chronos off. /chronos observe | shadow | apply [site]" : runtime.status())
+                + "\n" + exportStatus);
+    }
+
+    private static int inspect(CommandSourceStack source, int chunkX, int chunkZ) {
+        var runtime = owner(source.getServer());
+        return runtime == null ? status(source) : reply(source, runtime.inspect(source.getLevel().dimension().location().toString(), chunkX, chunkZ));
+    }
+
+    private static int reply(CommandSourceStack source, String message) {
+        source.sendSuccess(() -> Component.literal(message), false);
+        return 1;
+    }
+
+    private static int export(CommandSourceStack source) {
+        var runtime = owner(source.getServer());
+        if (runtime == null) return status(source);
+        if (!WRITING.compareAndSet(false, true)) return reply(source, exportStatus);
+        Path file = Path.of("chronos", UUID.randomUUID() + ".json");
+        Map<String, Object> frozen = runtime.snapshot();
+        exportStatus = "Writing " + file;
+        Thread writer = new Thread(null, () -> {
+            try {
+                Files.createDirectories(file.getParent());
+                var partial = file.resolveSibling(file.getFileName() + ".part");
+                Chronos.write(partial, frozen);
+                Files.move(partial, file);
+                exportStatus = "Saved " + file;
+            } catch (IOException | RuntimeException failure) {
+                exportStatus = "Export failed: " + failure.getMessage();
+            } finally { WRITING.set(false); }
+        }, "Chronos export", 0, false);
+        writer.setDaemon(true);
+        writer.start();
+        return reply(source, exportStatus);
+    }
+}

@@ -1,0 +1,34 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "mixinextras": {
+    "minVersion": "0.5.0"
+  },
+  "package": "art.arcane.auramchronos.mixin",
+  "compatibilityLevel": "JAVA_17",
+  "refmap": "auramchronos.refmap.json",
+  "mixins": [
+    "minecraft.ChronosFurnace",
+    "minecraft.ChronosHopper",
+    "minecraft.ChronosBottles",
+    "minecraft.ChronosExplorer",
+    "minecraft.ChronosLifetime",
+    "minecraft.ChronosRegionAccess",
+    "minecraft.ChronosChunkAccess",
+    "minecraft.ChronosDetector",
+    "minecraft.ChronosSensors",
+    "minecraft.ChronosLivingSensor",
+    "minecraft.ChronosNavigationRequest",
+    "minecraft.ChronosSearch",
+    "minecraft.ChronosWalk",
+    "minecraft.ChronosPoiStorage",
+    "minecraft.ChronosAcquirePoi",
+    "minecraft.ChronosPoiQuery",
+    "minecraft.ChronosTerrainEdit",
+    "adapt.ChronosCancellation",
+    "minecraft.BiomeManagerAccess"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

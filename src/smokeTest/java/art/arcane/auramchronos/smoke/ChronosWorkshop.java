@@ -1,0 +1,273 @@
+package art.arcane.auramchronos.smoke;
+
+import com.google.gson.Gson;
+import com.mojang.brigadier.exceptions.CommandSyntaxException;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.nbt.TagParser;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.Container;
+import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.item.alchemy.PotionUtils;
+import net.minecraft.world.item.alchemy.Potions;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.HopperBlock;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.entity.HopperBlockEntity;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.BitSet;
+import java.util.EnumMap;
+import java.util.EnumSet;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Map;
+
+public final class ChronosWorkshop {
+    private enum Row { OPEN, LOCKED, BLOCKED, FEEDING, EMPTY_STAND, BOTTLES, BREW, SMOKE, CAMPFIRE, TRAPPED }
+    private record Station(Row row, BlockEntity machine, Container output, ItemEntity trapped) {}
+    private record Saved(long position, String block, String data) {
+        Saved(BlockEntity machine) {
+            this(machine.getBlockPos().asLong(), machine.getBlockState().toString(), machine.saveWithoutMetadata().toString());
+        }
+    }
+    public static final class Cost {
+        long calls, nanos;
+        long joins, lockedJoins, lockedHits, lockedNanos, unlocks, tickedDrops, insideDrops;
+        public void contact(boolean locked, boolean hit, long elapsed) {
+            joins++;
+            if (!locked) return;
+            lockedJoins++;
+            if (hit) lockedHits++;
+            lockedNanos += elapsed;
+        }
+        SectionProbe sections;
+        public void add(long elapsed) { calls++; nanos += elapsed; }
+        public SectionProbe sections() {
+            if (sections == null) sections = new SectionProbe();
+            return sections;
+        }
+    }
+    private final List<Station> stations = new ArrayList<>();
+    private final List<ItemEntity> drops = new ArrayList<>();
+    private final Map<Row, Cost> costs = new EnumMap<>(Row.class);
+    private final Map<BlockEntity, Cost> byMachine = new IdentityHashMap<>();
+    private final List<String> events = new ArrayList<>();
+    private Map<Row, Integer> initial = Map.of();
+    private final int copies = Integer.getInteger("lab.workshop", 0);
+    private static final boolean CENSUS = Boolean.getBoolean("lab.census");
+    private static final boolean SELECTIVE = System.getProperty("lab.censusWindows") != null;
+    private final BitSet censusWindows = new BitSet();
+    private boolean measuring;
+    private final boolean replay = Boolean.getBoolean("lab.workshopReplay");
+    private final boolean stagger = Boolean.getBoolean("lab.stagger");
+    private final EnumSet<Row> rows = EnumSet.noneOf(Row.class);
+
+    ChronosWorkshop(int windows) {
+        if (copies < 1 || copies > 256) throw new IllegalArgumentException("lab.workshop must be 1..256");
+        if (SELECTIVE) {
+            if (CENSUS) throw new IllegalArgumentException("Choose census or censusWindows");
+            for (String index : System.getProperty("lab.censusWindows").split(",", -1)) {
+                int phase = Integer.parseInt(index);
+                if (phase < 0 || phase >= windows) throw new IllegalArgumentException("Unknown census window " + phase);
+                censusWindows.set(phase);
+            }
+        }
+        String selection = System.getProperty("lab.rows", "all");
+        if (selection.equals("all")) rows.addAll(EnumSet.range(Row.OPEN, Row.CAMPFIRE));
+        else for (String name : selection.split(",", -1)) rows.add(Row.valueOf(name));
+    }
+
+    public static Cost cost(ServerLevel world, BlockEntity machine) {
+        if ((!CENSUS && !SELECTIVE) || !world.getServer().isSameThread()) return null;
+        var workshop = ChronosLab.workshop();
+        return workshop == null || !workshop.measuring ? null : workshop.byMachine.get(machine);
+    }
+
+    void probe(ServerLevel world, int tick) {
+        var station = stations.get(tick % stations.size());
+        var current = world.getBlockEntity(station.machine.getBlockPos());
+        if (current != station.machine) throw new AssertionError("Replaced station " + station);
+        if (current instanceof Container inventory) inventory.getItem(0).getCount();
+    }
+
+    void clear(int phase) {
+        measuring = CENSUS || censusWindows.get(phase);
+        for (var drop : drops) drop.discard();
+        drops.clear();
+        stations.clear();
+        byMachine.clear();
+        costs.clear();
+        events.clear();
+    }
+
+    void startMeasurement() {
+        for (var cost : costs.values()) {
+            cost.calls = cost.nanos = 0;
+            cost.joins = cost.lockedJoins = cost.lockedHits = cost.lockedNanos = 0;
+            cost.sections = null;
+        }
+        initial = totals();
+    }
+
+    void checkpoint() throws IOException {
+        if (!replay) return;
+        var saved = new ArrayList<Saved>();
+        for (var station : stations) {
+            saved.add(new Saved(station.machine));
+            if (station.output instanceof BlockEntity barrel) saved.add(new Saved(barrel));
+        }
+        Files.writeString(Path.of("checkpoint-workshop.json"), new Gson().toJson(saved));
+    }
+
+    static String restart(ServerLevel world, Path checkpoint, boolean recordBaseline) throws IOException {
+        Saved[] saved = new Gson().fromJson(Files.readString(checkpoint), Saved[].class);
+        if (saved.length == 0) throw new AssertionError("Empty workshop checkpoint");
+        var observed = new ArrayList<Saved>(saved.length);
+        int changed = 0;
+        for (var record : saved) {
+            var pos = BlockPos.of(record.position);
+            var machine = world.getBlockEntity(pos);
+            if (machine == null || !record.block.equals(machine.getBlockState().toString()))
+                throw new AssertionError("Workshop block mismatch at " + pos + ": " + record.block + " vs " + world.getBlockState(pos));
+            var actual = new Saved(machine);
+            observed.add(actual);
+            try {
+                if (!TagParser.parseTag(record.data).equals(TagParser.parseTag(actual.data))) {
+                    if (!recordBaseline) throw new AssertionError("Workshop restart mismatch at " + pos + ": " + record + " vs " + actual);
+                    changed++;
+                }
+            } catch (CommandSyntaxException invalid) {
+                throw new IOException("Invalid workshop checkpoint at " + pos, invalid);
+            }
+        }
+        Files.writeString(Path.of("restarted-workshop.json"), new Gson().toJson(observed));
+        return recordBaseline ? "recorded=" + saved.length + " changedNBT=" + changed : "verified=" + saved.length;
+    }
+
+    void reset(ServerLevel world, BlockPos origin) {
+        for (var row : rows) {
+            for (int index = 0; index < copies; index++) {
+                var pos = origin.offset(7 - index % 8 * 2, 32 + row.ordinal() * 4 + index / 64 * 40, index / 8 % 8 * 2 - 8);
+                for (var address : List.of(pos, pos.east(), pos.north())) {
+                    if (world.getBlockEntity(address) instanceof Container container) container.clearContent();
+                    world.removeBlock(address, false);
+                }
+                var state = switch (row) {
+                    case EMPTY_STAND, BOTTLES, BREW -> Blocks.BREWING_STAND.defaultBlockState();
+                    case SMOKE -> Blocks.SMOKER.defaultBlockState();
+                    case CAMPFIRE -> Blocks.CAMPFIRE.defaultBlockState();
+                    default -> Blocks.HOPPER.defaultBlockState().setValue(HopperBlock.FACING, Direction.EAST);
+                };
+                world.setBlockAndUpdate(pos, state);
+                var machine = world.getBlockEntity(pos);
+                Container output = null;
+                if (state.is(Blocks.HOPPER)) {
+                    world.setBlockAndUpdate(pos.east(), Blocks.BARREL.defaultBlockState());
+                    output = (Container) world.getBlockEntity(pos.east());
+                    if (row == Row.LOCKED || row == Row.TRAPPED)
+                        world.setBlockAndUpdate(pos.north(), Blocks.REDSTONE_BLOCK.defaultBlockState());
+                    if (row == Row.BLOCKED || row == Row.FEEDING)
+                        ((Container) machine).setItem(0, new ItemStack(Items.CARROT, 64));
+                    if (row == Row.BLOCKED) for (int slot = 0; slot < output.getContainerSize(); slot++)
+                        output.setItem(slot, new ItemStack(Items.CARROT, 64));
+                } else if (row == Row.BOTTLES || row == Row.BREW) {
+                    var stand = (Container) machine;
+                    stand.setItem(0, PotionUtils.setPotion(new ItemStack(Items.POTION), Potions.WATER));
+                    if (row == Row.BREW) {
+                        stand.setItem(3, new ItemStack(Items.NETHER_WART));
+                        stand.setItem(4, new ItemStack(Items.BLAZE_POWDER));
+                    }
+                } else if (row == Row.SMOKE) {
+                    ((Container) machine).setItem(0, new ItemStack(Items.BEEF, 17));
+                    ((Container) machine).setItem(1, new ItemStack(Items.COAL, 26));
+                }
+                ItemEntity trapped = row == Row.TRAPPED ? drop(world, pos, 64) : null;
+                stations.add(new Station(row, machine, output, trapped));
+                if (measuring) byMachine.put(machine, costs.computeIfAbsent(row, ignored -> new Cost()));
+                if (measuring && trapped != null && index == 0) {
+                    var cost = byMachine.get(machine);
+                    long before = cost.lockedHits;
+                    HopperBlockEntity.entityInside(world, pos, machine.getBlockState(), trapped, (HopperBlockEntity) machine);
+                    if (cost.lockedHits != before + 1 || trapped.isRemoved()) throw new AssertionError("Contact calibration failed");
+                }
+            }
+        }
+    }
+
+    private ItemEntity drop(ServerLevel world, BlockPos pos, int count) {
+        var drop = new ItemEntity(world, pos.getX() + .5, pos.getY() + 1.125, pos.getZ() + .5,
+                new ItemStack(Items.CARROT, count), 0, 0, 0);
+        if (!world.addFreshEntity(drop)) throw new AssertionError("Missing workshop drop");
+        drops.add(drop);
+        return drop;
+    }
+
+    void change(ServerLevel world, int tick) {
+        if (tick < 24 || tick > (stagger ? 95 : 64) || !stagger && tick != 24 && tick != 64) return;
+        int index = 0;
+        for (var station : stations) {
+            int local = stagger ? tick - (index++ % 32) : tick;
+            if (local != 24 && local != 64) continue;
+            var pos = station.machine.getBlockPos();
+            switch (station.row) {
+                case OPEN -> drop(world, pos, 1);
+                case TRAPPED -> {
+                    if (local != 64) continue;
+                    if (measuring) {
+                        var cost = byMachine.get(station.machine);
+                        cost.unlocks++;
+                        if (station.trapped.tickCount > 0) cost.tickedDrops++;
+                        if (!station.trapped.isRemoved() && station.trapped.blockPosition().equals(pos)) cost.insideDrops++;
+                    }
+                    station.trapped.setPos(pos.getX() + .5, pos.getY() + 1.125, pos.getZ() + .5);
+                    station.trapped.setDeltaMovement(0, 0, 0);
+                    world.removeBlock(pos.north(), false);
+                }
+                case BLOCKED -> station.output.getItem(0).shrink(1);
+                case LOCKED -> {
+                    world.setBlockAndUpdate(pos.north(), (local == 24 ? Blocks.AIR : Blocks.REDSTONE_BLOCK).defaultBlockState());
+                    ((Container) station.machine).setItem(0, new ItemStack(Items.CARROT, 4));
+                }
+                case BOTTLES -> ((Container) station.machine).setItem(0, local == 24 ? ItemStack.EMPTY :
+                        PotionUtils.setPotion(new ItemStack(Items.POTION), Potions.WATER));
+                default -> { }
+            }
+        }
+    }
+
+    void observe(int tick) {
+        if (!replay) return;
+        for (var station : stations) {
+            var machine = station.machine;
+            var state = machine.saveWithoutMetadata();
+            String drop = station.trapped == null ? "" : ":drop=" + (station.trapped.isRemoved() ? 0 : station.trapped.getItem().getCount());
+            events.add(tick + ":" + station.row + ":" + machine.getBlockPos().asLong() + ":" + machine.getBlockState()
+                    + ":" + state + ":" + (station.output == null ? "" : station.output.getItem(0).getCount()) + drop);
+        }
+    }
+
+    Map<Row, Integer> totals() {
+        var totals = new EnumMap<Row, Integer>(Row.class);
+        for (var station : stations) {
+            int count = switch (station.row) {
+                case CAMPFIRE -> 0;
+                case SMOKE -> ((Container) station.machine).getItem(2).getCount();
+                case EMPTY_STAND, BOTTLES, BREW -> PotionUtils.getPotion(((Container) station.machine).getItem(0)) == Potions.AWKWARD ? 1 : 0;
+                case BLOCKED -> 64 - ((Container) station.machine).getItem(0).getCount();
+                default -> station.output.getItem(0).getCount();
+            };
+            totals.merge(station.row, count, Integer::sum);
+        }
+        return totals;
+    }
+
+    Map<String, Object> result() {
+        return Map.of("stations", stations.size(), "initial", initial, "completed", totals(), "costs", costs, "events", events);
+    }
+}
