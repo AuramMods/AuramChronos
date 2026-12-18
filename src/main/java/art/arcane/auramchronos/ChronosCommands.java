@@ -47,8 +47,11 @@ public final class ChronosCommands {
                 .then(literal("export").executes(context -> export(context.getSource())));
         for (Mode mode : Mode.values()) {
             var command = literal(mode.name().toLowerCase(Locale.ROOT)).executes(context -> change(context.getSource(), null, mode, null, null));
-            for (Site site : Site.values()) command.then(literal(site.name().toLowerCase(Locale.ROOT))
-                    .executes(context -> change(context.getSource(), site, mode, null, null)));
+            for (Site site : Site.values()) {
+                if (site == Site.ROUTES && mode != Mode.OFF && mode != Mode.SHADOW) continue;
+                command.then(literal(site.name().toLowerCase(Locale.ROOT))
+                        .executes(context -> change(context.getSource(), site, mode, null, null)));
+            }
             root.then(command);
         }
         event.getDispatcher().register(root);

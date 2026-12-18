@@ -34,6 +34,7 @@
     "minecraft.ChronosWalk",
     "minecraft.ChronosPoiStorage",
     "minecraft.ChronosAcquirePoi",
+    "minecraft.ChronosRetryAccess",
     "minecraft.ChronosPoiQuery",
     "minecraft.ChronosTerrainEdit",
     "adapt.ChronosCancellation",

@@ -38,7 +38,7 @@ import java.util.UUID;
 public final class Chronos {
     public enum Site {
         FURNACE, SMOKER, DETECTOR, HOPPER, ITEMS, LIVING, GROUND, POI, PICKUP, BOTTLES, FORAGE, EXPLORER, SURVEY,
-        CAMPFIRE, STANDBY, DISPATCH, SLEEP, SHULKER;
+        CAMPFIRE, STANDBY, DISPATCH, SLEEP, SHULKER, ROUTES;
         boolean explicit() {
             return switch (this) {
                 case FURNACE, SMOKER, DETECTOR, HOPPER, ITEMS, LIVING -> false;
@@ -200,12 +200,18 @@ public final class Chronos {
     }
 
     private GroundEngine ground;
+    private RouteTrials routes;
     private boolean memo, burst;
+
+    public RouteTrials routes() {
+        if (routes == null) routes = new RouteTrials(this, lane);
+        return routes;
+    }
 
     Mode groundMode() { return modes.get(Site.GROUND); }
 
     GroundEngine ground() {
-        if (ground == null) ground = new GroundEngine(this, catalog, lane, limit, workers == 0 && !memo,
+        if (ground == null) ground = new GroundEngine(this, catalog, lane, limit, (workers == 0 || mode(Site.ROUTES) == Mode.SHADOW) && !memo,
                 groundMode() == Mode.SHADOW, burst);
         return ground;
     }
@@ -217,8 +223,10 @@ public final class Chronos {
 
     @SubscribeEvent public static void unload(ChunkEvent.Unload event) {
         var runtime = OWNER.get();
-        if (runtime == null || runtime.ground == null || !(event.getLevel() instanceof ServerLevel world)
+        if (runtime == null || !(event.getLevel() instanceof ServerLevel world)
                 || runtime.server != world.getServer() || world.dimension() != Level.OVERWORLD) return;
+        if (runtime.routes != null) runtime.routes.clear();
+        if (runtime.ground == null) return;
         var pos = event.getChunk().getPos();
         runtime.ground.invalidate(new PredictionLane.Area(world.dimension().location().toString(), pos.x, pos.z), runtime.server.getTickCount());
     }
@@ -228,6 +236,7 @@ public final class Chronos {
         if (runtime == null || event.getUpdateCause() != TagsUpdatedEvent.UpdateCause.SERVER_DATA_LOAD) return;
         if (runtime.ground != null) runtime.ground.invalidate(null, runtime.server.getTickCount());
         if (runtime.forage != null) runtime.forage.clear();
+        if (runtime.routes != null) runtime.routes.clear();
     }
 
     public NavigationCensus navigation() {
@@ -263,6 +272,7 @@ public final class Chronos {
         if (old != null) {
             if (old.poi != null) old.poi.close();
             if (old.forage != null) old.forage.clear();
+            if (old.routes != null) old.routes.clear();
             old.lane.close();
         }
         OWNER.remove();
@@ -291,6 +301,7 @@ public final class Chronos {
         int now = runtime.server.getTickCount();
         if (runtime.ground != null) runtime.ground.expire(now);
         if (runtime.forage != null) runtime.forage.prepare(now);
+        if (runtime.routes != null) runtime.routes.prepare(now);
         runtime.forecasts.dispatch(runtime.lane, now);
         runtime.pending.values().removeIf(job -> job.deadline() < now);
         runtime.lane.expire(now);
@@ -354,6 +365,7 @@ public final class Chronos {
                 "terrain", ground == null ? Map.of() : ground.snapshot()));
         if (poi != null) result.put("poi", poi.snapshot());
         if (forage != null) result.put("forage", forage.snapshot());
+        if (routes != null) result.put("routes", routes.snapshot());
         if (mode(Site.SLEEP) != Mode.OFF) result.put("sleep", sleepTotals());
         return result;
     }
@@ -402,6 +414,7 @@ public final class Chronos {
                 + " capture=" + spans.size() + "/" + limit + " dropped=" + dropped + " item orders=" + item.outcomes
                 + (navigation == null ? "" : " ground=" + stats.get(Site.GROUND).outcomes)
                 + (poi == null ? "" : " poi=" + poi.snapshot())
+                + (routes == null ? "" : " routes=" + stats.get(Site.ROUTES).outcomes)
                 + (mode(Site.SLEEP) == Mode.OFF ? "" : " sleep=" + sleepTotals())
                 + " memo=" + memo + " burst=" + burst + (ground == null ? "" : " terrain=" + ground.status());
     }

@@ -673,6 +673,11 @@ public final class ChronosLab {
                 runtime = Chronos.current(server.overworld(), Chronos.Site.GROUND);
                 return;
             }
+            if (site.equals("poi") && mode.equals("routeshadow")) {
+                commands(server, "apply ground", "apply poi", "shadow routes", "workers " + workers, "capture " + capture);
+                runtime = Chronos.current(server.overworld(), Chronos.Site.ROUTES);
+                return;
+            }
             if (site.equals("poi") && (mode.equals("lazy") || mode.equals("indexed"))) {
                 commands(server, "apply ground", mode.equals("lazy") ? "observe poi" : "apply poi", "capture " + capture);
                 runtime = Chronos.current(server.overworld(), Chronos.Site.POI);

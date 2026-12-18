@@ -1,12 +1,12 @@
 package art.arcane.auramchronos;
 
+import art.arcane.auramchronos.api.DeadlineQueue;
 import art.arcane.auramchronos.api.Operations;
 import art.arcane.auramchronos.api.PredictionLane;
 import net.minecraft.world.entity.npc.Villager;
 
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.Map;
 
 import static art.arcane.auramchronos.api.DistanceOrder.*;
@@ -14,7 +14,7 @@ import static art.arcane.auramchronos.api.PredictionLane.*;
 
 final class ForageOrders {
     private static final int PERIOD = 20, MAX_OBSERVERS = 96, MAX_POINTS = 131072;
-    private final Map<Long, Scan> scans = new HashMap<>();
+    private final DeadlineQueue<Long, Scan> scans = new DeadlineQueue<>(MAX_OBSERVERS);
     private final PredictionLane lane;
     private final Operations.Bound<SensorBinding.View, Input, Order> items;
     private final boolean async;
@@ -73,28 +73,24 @@ final class ForageOrders {
     }
 
     void prepare(int now) {
-        if (scans.isEmpty()) return;
+        if (scans.size() == 0) return;
         long start = System.nanoTime();
-        var iterator = scans.values().iterator();
-        while (iterator.hasNext()) {
-            Scan scan = iterator.next();
-            if (scan.due <= now) {
-                release(scan);
-                iterator.remove();
-            } else if (async && scan.due == now + 1 && scan.job == null) {
-                Villager observer = scan.owner.get();
-                if (observer == null || observer.isRemoved() || !scan.dimension.equals(observer.level().dimension().location().toString())) continue;
-                Point point = SensorBinding.point(observer);
-                if (point.equals(scan.input.observer()) && scan.input.candidates() == scan.cloud.latest.candidates()) continue;
-                Priority priority = new Priority(area(observer), scan.due, 0, Chronos.distance(observer.level(), observer.blockPosition()));
-                scan.job = lane.offer(point.lifetime(), now, priority, 1024 + scan.input.candidates().size() * 96,
-                        items.family().behavior(), () -> scan.cloud.forObserver(point));
-                scan.declined = scan.job == null;
-                if (!scan.declined) prepared++;
-            }
-        }
+        scans.endTick(now, this::submit, this::release);
         if (async) batches += lane.dispatchGrouped(items.family().behavior());
         dispatchNanos += System.nanoTime() - start;
+    }
+
+    private void submit(Scan scan) {
+        if (!async) return;
+        Villager observer = scan.owner.get();
+        if (observer == null || observer.isRemoved() || !scan.dimension.equals(observer.level().dimension().location().toString())) return;
+        Point point = SensorBinding.point(observer);
+        if (point.equals(scan.input.observer()) && scan.input.candidates() == scan.cloud.latest.candidates()) return;
+        Priority priority = new Priority(area(observer), scan.due, 0, Chronos.distance(observer.level(), observer.blockPosition()));
+        scan.job = lane.offer(point.lifetime(), scan.due - 1, priority, 1024 + scan.input.candidates().size() * 96,
+                items.family().behavior(), () -> scan.cloud.forObserver(point));
+        scan.declined = scan.job == null;
+        if (!scan.declined) prepared++;
     }
 
     private void release(Scan scan) {
@@ -103,8 +99,7 @@ final class ForageOrders {
     }
 
     void clear() {
-        scans.values().forEach(this::release);
-        scans.clear();
+        scans.clear(this::release);
         recent.clear();
     }
 
@@ -180,8 +175,8 @@ final class ForageOrders {
             }
             installNanos += System.nanoTime() - start;
             int retained = points - (previous == null ? 0 : previous.input.candidates().size());
-            if (scans.size() < MAX_OBSERVERS && retained + count <= MAX_POINTS) {
-                scans.put(key, new Scan(observer, input, cloud, order, tick + PERIOD));
+            if (retained + count <= MAX_POINTS && scans.schedule(key, tick + PERIOD,
+                    new Scan(observer, input, cloud, order, tick + PERIOD))) {
                 if (recent.get() != cloud) recent = new WeakReference<>(cloud);
                 points += count;
             }

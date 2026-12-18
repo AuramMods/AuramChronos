@@ -7,7 +7,6 @@ import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Local;
 import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
-import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.PathfinderMob;
 import net.minecraft.world.entity.ai.behavior.AcquirePoi;
@@ -15,8 +14,6 @@ import net.minecraft.world.entity.ai.behavior.declarative.MemoryAccessor;
 import org.apache.commons.lang3.mutable.MutableLong;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import java.util.Optional;
 import java.util.Set;
@@ -36,12 +33,6 @@ abstract class ChronosPoiProbe {
         if (demand == null) return original.call(adults, next, retries, types, memory, event, level, mob, time);
         return demand.scan(mob, retries, next, time,
                 () -> original.call(adults, next, retries, types, memory, event, level, mob, time));
-    }
-
-    @Inject(method = {"lambda$create$1", "m_257159_"}, remap = false, at = @At("HEAD"))
-    private static void chronosSmoke$visit(Long2ObjectMap<?> retries, long time, BlockPos position,
-                                           CallbackInfoReturnable<Boolean> callback) {
-        if (SearchDemand.DEADLINES) SearchDemand.visit(retries, position);
     }
 
     @WrapOperation(method = {"lambda$create$6", "m_257163_"}, remap = false, require = 1, at = @At(value = "INVOKE",
