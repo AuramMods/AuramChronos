@@ -41,5 +41,6 @@ public class IdleTickersTest {
     @Test public void globalApplyDoesNotEnableTheGuards() {
         assertTrue(Chronos.Site.CAMPFIRE.explicit());
         assertTrue(Chronos.Site.STANDBY.explicit());
+        assertTrue(Chronos.Site.DISPATCH.explicit());
     }
 }

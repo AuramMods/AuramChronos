@@ -38,7 +38,7 @@ import java.util.UUID;
 public final class Chronos {
     public enum Site {
         FURNACE, SMOKER, DETECTOR, HOPPER, ITEMS, LIVING, GROUND, POI, PICKUP, BOTTLES, FORAGE, EXPLORER, SURVEY,
-        CAMPFIRE, STANDBY;
+        CAMPFIRE, STANDBY, DISPATCH;
         boolean explicit() {
             return switch (this) {
                 case FURNACE, SMOKER, DETECTOR, HOPPER, ITEMS, LIVING -> false;

@@ -1,5 +1,6 @@
 package art.arcane.auramchronos.smoke;
 
+import art.arcane.auramchronos.smoke.mixin.ChronosTickerAccess;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
@@ -149,11 +150,62 @@ public final class MachineReplay {
         }
     }
 
+    static void dispatch(ServerLevel world, BlockPos pos, List<String> events) {
+        var tickers = ((ChronosTickerAccess) world.getChunkAt(pos)).chronosSmoke$tickers();
+        var lit = Blocks.CAMPFIRE.defaultBlockState();
+        world.setBlockAndUpdate(pos, lit);
+        var fire = (CampfireBlockEntity) world.getBlockEntity(pos);
+        var ticker = tickers.get(pos);
+        var items = fire.getItems();
+        var empty = fire.saveWithoutMetadata().copy();
+        ticker.tick();
+        ticker.tick();
+        if (!fire.placeFood(null, new ItemStack(Items.BEEF), 200)) throw new AssertionError("Missing input");
+        ticker.tick();
+        progress(fire, 1, events);
+        var active = fire.saveWithoutMetadata().copy();
+        items.clear();
+        ticker.tick();
+        ticker.tick();
+        var view = items.subList(0, 1).listIterator();
+        view.next();
+        view.set(new ItemStack(Items.BEEF));
+        ticker.tick();
+        progress(fire, 2, events);
+        fire.load(empty);
+        ticker.tick();
+        ticker.tick();
+        fire.load(active);
+        ticker.tick();
+        progress(fire, 2, events);
+        items.clear();
+        ticker.tick();
+        ticker.tick();
+        world.setBlockAndUpdate(pos, lit.setValue(CampfireBlock.LIT, false));
+        if (ticker != tickers.get(pos)) throw new AssertionError("Expected a rebound wrapper");
+        ticker.tick();
+        progress(fire, 0, events);
+        world.removeBlock(pos, false);
+        if (!ticker.isRemoved()) throw new AssertionError("Ticker retained past removal");
+        world.setBlockAndUpdate(pos, lit);
+        var replacement = (CampfireBlockEntity) world.getBlockEntity(pos);
+        if (ticker == tickers.get(pos) || replacement == fire) throw new AssertionError("Stale binding");
+        replacement.load(active);
+        ticker.tick();
+        tickers.get(pos).tick();
+        progress(replacement, 2, events);
+        world.removeBlock(pos, false);
+    }
+
     private static void check(CampfireBlockEntity fire, int progress, List<String> events) {
         var state = fire.getBlockState();
         state.getTicker(fire.getLevel(), BlockEntityType.CAMPFIRE).tick(fire.getLevel(), fire.getBlockPos(), state, fire);
+        progress(fire, progress, events);
+    }
+
+    private static void progress(CampfireBlockEntity fire, int progress, List<String> events) {
         var data = fire.saveWithoutMetadata();
         if (data.getIntArray("CookingTimes")[0] != progress) throw new AssertionError("Wrong progress " + data);
-        events.add("campfire:" + state + ":" + data);
+        events.add("campfire:" + fire.getBlockState() + ":" + data);
     }
 }

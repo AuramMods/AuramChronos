@@ -1,0 +1,20 @@
+package art.arcane.auramchronos.smoke.mixin;
+
+import art.arcane.auramchronos.smoke.ChronosWorkshop;
+import net.minecraft.world.level.block.entity.TickingBlockEntity;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+
+@Mixin(targets = "net.minecraft.world.level.chunk.LevelChunk$RebindableTickingBlockEntityWrapper")
+abstract class ChronosDispatchProbe {
+    @Shadow private TickingBlockEntity ticker;
+
+    @Inject(method = "tick", at = @At("HEAD"))
+    private void chronosSmoke$visit(CallbackInfo info) {
+        if (ChronosWorkshop.DISPATCH && ticker instanceof ChronosWorkshop.BoundProbe probe)
+            ChronosWorkshop.dispatch(probe.chronosSmoke$machine(), false);
+    }
+}

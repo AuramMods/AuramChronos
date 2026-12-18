@@ -32,6 +32,10 @@ import java.util.List;
 import java.util.Map;
 
 public final class ChronosWorkshop {
+    public static final boolean DISPATCH = Boolean.getBoolean("lab.dispatch");
+    public interface BoundProbe {
+        BlockEntity chronosSmoke$machine();
+    }
     private enum Row { OPEN, LOCKED, BLOCKED, FEEDING, EMPTY_STAND, BOTTLES, BREW, SMOKE, CAMPFIRE, TRAPPED }
     private record Station(Row row, BlockEntity machine, Container output, ItemEntity trapped) {}
     private record Saved(long position, String block, String data) {
@@ -40,7 +44,7 @@ public final class ChronosWorkshop {
         }
     }
     public static final class Cost {
-        long calls, bodies, nanos;
+        long calls, bodies, nanos, visits, bound;
         private int attempts;
         private Map<Long, List<CampfireWindow.Decision>> predictions;
 
@@ -113,6 +117,14 @@ public final class ChronosWorkshop {
         if (!IDLE || !(machine.getLevel() instanceof ServerLevel world)) return;
         var cost = cost(world, machine);
         if (cost != null) cost.bodies++;
+    }
+
+    public static void dispatch(BlockEntity machine, boolean bound) {
+        if (!(machine.getLevel() instanceof ServerLevel world)) return;
+        var cost = cost(world, machine);
+        if (cost == null) return;
+        if (bound) cost.bound++;
+        else cost.visits++;
     }
 
     void probe(ServerLevel world, int tick) {
@@ -278,7 +290,7 @@ public final class ChronosWorkshop {
                 case CAMPFIRE -> {
                     if (!IDLE || !station.machine.getBlockState().getValue(CampfireBlock.LIT)) continue;
                     var fire = (CampfireBlockEntity) station.machine;
-                    if (CampfireWindow.ENABLED && lit++ % 2 != 0) {
+                    if ((CampfireWindow.ENABLED || DISPATCH) && lit++ % 2 != 0) {
                         if (local == 64) {
                             var slots = fire.getItems();
                             slots.set(0, new ItemStack(Items.BEEF));

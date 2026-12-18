@@ -8,6 +8,8 @@
     "ChronosRequestProbe",
     "ChronosPoiProbe",
     "ChronosWorkshopProbe",
+    "ChronosDispatchProbe",
+    "ChronosTickerAccess",
     "ChronosCampfireProbe",
     "ChronosStandProbe",
     "ChronosContactProbe",

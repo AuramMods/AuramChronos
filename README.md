@@ -26,6 +26,14 @@ finished cooldown or quiet fully fueled brewing stand body. It never removes
 the visit, predicts a later wake or offloads a live ticker. Keep these sites
 off outside the lab. Global apply leaves them off.
 
+The [bound dispatch experiment](https://github.com/AuramMods/Auram/blob/main/docs/CHRONOS_LAB.md#bound-dispatch-replay)
+also requires `-Dauramchronos.dispatch=true` at startup and `/chronos apply dispatch`.
+With the matching guard enabled, a quiet stand or a lit campfire with an
+unchanged empty inventory can bypass the bound ticker. Minecraft still
+visits the wrapper. `/chronos off dispatch` restores bound calls. Use
+`/chronos off` to disable all sites and restart without the JVM flag to
+restore vanilla campfire lists. This experiment is not in the 1.0.0 release.
+
 ## Continue development here
 
 Start in `src/main/java/art/arcane/auramchronos/`. The `api` package defines

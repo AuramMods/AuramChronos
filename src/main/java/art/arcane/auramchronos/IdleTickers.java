@@ -1,7 +1,9 @@
 package art.arcane.auramchronos;
 
 import art.arcane.auramchronos.api.Operations;
+import net.minecraft.core.BlockPos;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.CampfireBlock;
@@ -10,6 +12,7 @@ import net.minecraft.world.level.block.entity.BlockEntityTicker;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.entity.BrewingStandBlockEntity;
 import net.minecraft.world.level.block.entity.CampfireBlockEntity;
+import net.minecraft.world.level.block.state.BlockState;
 
 import java.util.Set;
 import java.util.function.Function;
@@ -29,6 +32,7 @@ public final class IdleTickers {
     }
 
     private final Operations catalog;
+    private final Object epoch = new Object();
     private final Bound<CampfireBlockEntity, State, Boolean> cook, cooldown;
     private final Bound<BrewingStandBlockEntity, State, Boolean> standby;
 
@@ -72,20 +76,21 @@ public final class IdleTickers {
     }
 
     public static BlockEntityTicker<CampfireBlockEntity> cooking(BlockEntityTicker<CampfireBlockEntity> original) {
-        return guard(original, Site.CAMPFIRE, BlockEntityType.CAMPFIRE, idle -> idle.cook);
+        return new Guard<>(original, Site.CAMPFIRE, BlockEntityType.CAMPFIRE, idle -> idle.cook);
     }
 
     public static BlockEntityTicker<CampfireBlockEntity> cooling(BlockEntityTicker<CampfireBlockEntity> original) {
-        return guard(original, Site.CAMPFIRE, BlockEntityType.CAMPFIRE, idle -> idle.cooldown);
+        return new Guard<>(original, Site.CAMPFIRE, BlockEntityType.CAMPFIRE, idle -> idle.cooldown);
     }
 
     public static BlockEntityTicker<BrewingStandBlockEntity> standby(BlockEntityTicker<BrewingStandBlockEntity> original) {
-        return guard(original, Site.STANDBY, BlockEntityType.BREWING_STAND, idle -> idle.standby);
+        return new Guard<>(original, Site.STANDBY, BlockEntityType.BREWING_STAND, idle -> idle.standby);
     }
 
-    private static <Machine extends BlockEntity> BlockEntityTicker<Machine> guard(BlockEntityTicker<Machine> original,
-            Site site, BlockEntityType<Machine> type, Function<IdleTickers, Bound<Machine, State, Boolean>> select) {
-        return (world, pos, state, machine) -> {
+    record Guard<Machine extends BlockEntity>(BlockEntityTicker<Machine> original, Site site,
+            BlockEntityType<Machine> type, Function<IdleTickers, Bound<Machine, State, Boolean>> select)
+            implements BlockEntityTicker<Machine> {
+        @Override public void tick(Level world, BlockPos pos, BlockState state, Machine machine) {
             var runtime = Chronos.current(world, site);
             if (runtime == null) {
                 original.tick(world, pos, state, machine);
@@ -101,12 +106,31 @@ public final class IdleTickers {
                 quiet = entry.binding().valid(machine, input, entry.compute(input));
             }
             boolean skip = quiet && runtime.mode(site) == Mode.APPLY;
+            if (MachineDispatch.ENABLED && quiet && entry == runtime.idle.cook
+                    && runtime.mode(Site.DISPATCH) != Mode.OFF && machine instanceof CampfireBlockEntity fire
+                    && fire.getItems() instanceof MachineDispatch.Slots slots) {
+                slots.arm(runtime.idle.epoch, this);
+            }
             if (start != 0) {
                 String reason = skip ? "body-avoided" : quiet ? "would-avoid" : "native";
                 runtime.record(world, pos, machine, site, start, System.nanoTime(), 1,
                         entry == null ? null : entry.key().operation(), input.name(), reason);
             }
             if (!skip) original.tick(world, pos, state, machine);
-        };
+        }
+
+        String quietOperation(IdleTickers idle, BlockEntity machine) {
+            var entry = select.apply(idle);
+            if (machine.getType() != type || !idle.catalog.active(entry) || entry.inspect(machine) != null) return null;
+            if (entry == idle.cook && machine instanceof CampfireBlockEntity fire) {
+                if (!(fire.getItems() instanceof MachineDispatch.Slots slots) || !slots.armed(idle.epoch, this)
+                        || !fire.getBlockState().getValue(CampfireBlock.LIT)) return null;
+            } else if (entry == idle.standby) {
+                Machine stand = entry.binding().type().cast(machine);
+                State input = entry.binding().capture(stand);
+                if (!entry.binding().valid(stand, input, entry.compute(input))) return null;
+            } else return null;
+            return entry.key().operation();
+        }
     }
 }

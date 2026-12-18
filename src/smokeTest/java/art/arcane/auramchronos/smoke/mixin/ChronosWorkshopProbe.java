@@ -21,12 +21,15 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(targets = "net.minecraft.world.level.chunk.LevelChunk$BoundTickingBlockEntity")
-abstract class ChronosWorkshopProbe {
+abstract class ChronosWorkshopProbe implements ChronosWorkshop.BoundProbe {
     @Shadow @Final private BlockEntity blockEntity;
     @Unique private CampfireWindow chronosSmoke$window;
 
+    @Override public BlockEntity chronosSmoke$machine() { return blockEntity; }
+
     @Inject(method = "tick", at = @At("HEAD"))
     private void chronosSmoke$predict(CallbackInfo info) {
+        if (ChronosWorkshop.DISPATCH) ChronosWorkshop.dispatch(blockEntity, true);
         if (!CampfireWindow.ENABLED || !(blockEntity instanceof CampfireBlockEntity fire)
                 || !(fire.getLevel() instanceof ServerLevel world)) return;
         var cost = ChronosWorkshop.cost(world, fire);
