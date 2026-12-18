@@ -123,9 +123,10 @@ public final class MachineReplay {
     static void campfires(ServerLevel world, BlockPos pos, List<String> events) {
         for (var block : List.of(Blocks.CAMPFIRE, Blocks.SOUL_CAMPFIRE)) {
             var lit = block.defaultBlockState();
-            world.setBlockAndUpdate(pos, lit);
+            CampfireWindow.place(world, pos, lit);
             var fire = (CampfireBlockEntity) world.getBlockEntity(pos);
             var slots = fire.getItems();
+            if (CampfireWindow.observing() && block == Blocks.CAMPFIRE) CampfireWindow.exercise(fire);
             check(fire, 0, events);
             if (!fire.placeFood(null, new ItemStack(Items.BEEF), 200)) throw new AssertionError("Missing food");
             check(fire, 1, events);

@@ -18,6 +18,7 @@ import net.minecraft.world.level.block.HopperBlock;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.CampfireBlockEntity;
 import net.minecraft.world.level.block.entity.HopperBlockEntity;
+import net.minecraft.world.level.block.state.BlockState;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -40,6 +41,19 @@ public final class ChronosWorkshop {
     }
     public static final class Cost {
         long calls, bodies, nanos;
+        private int attempts;
+        private Map<Long, List<CampfireWindow.Decision>> predictions;
+
+        public void predict(CampfireWindow window, CampfireBlockEntity fire) {
+            attempts++;
+            window.predict(fire);
+        }
+
+        public void verify(CampfireWindow window, CampfireBlockEntity fire, BlockState state) {
+            if (predictions == null) predictions = new java.util.LinkedHashMap<>();
+            predictions.computeIfAbsent(fire.getBlockPos().asLong(), ignored -> new ArrayList<>()).add(window.verify(fire, state));
+        }
+
         long joins, lockedJoins, lockedHits, lockedNanos, unlocks, tickedDrops, insideDrops;
         public void contact(boolean locked, boolean hit, long elapsed) {
             joins++;
@@ -127,6 +141,8 @@ public final class ChronosWorkshop {
             cost.calls = cost.bodies = cost.nanos = 0;
             cost.joins = cost.lockedJoins = cost.lockedHits = cost.lockedNanos = 0;
             cost.sections = null;
+            cost.predictions = null;
+            cost.attempts = 0;
         }
         initial = totals();
     }
@@ -181,7 +197,8 @@ public final class ChronosWorkshop {
                     case CAMPFIRE -> Blocks.CAMPFIRE.defaultBlockState().setValue(CampfireBlock.LIT, !IDLE || index % 2 == 0);
                     default -> Blocks.HOPPER.defaultBlockState().setValue(HopperBlock.FACING, Direction.EAST);
                 };
-                world.setBlockAndUpdate(pos, state);
+                if (row == Row.CAMPFIRE) CampfireWindow.place(world, pos, state);
+                else world.setBlockAndUpdate(pos, state);
                 var machine = world.getBlockEntity(pos);
                 Container output = null;
                 if (state.is(Blocks.HOPPER)) {
@@ -232,6 +249,7 @@ public final class ChronosWorkshop {
     void change(ServerLevel world, int tick) {
         if (tick < 24 || tick > (stagger ? 95 : 64) || !stagger && tick != 24 && tick != 64) return;
         int index = 0;
+        int lit = 0;
         for (var station : stations) {
             int local = stagger ? tick - (index++ % 32) : tick;
             if (local != 24 && local != 64) continue;
@@ -260,6 +278,14 @@ public final class ChronosWorkshop {
                 case CAMPFIRE -> {
                     if (!IDLE || !station.machine.getBlockState().getValue(CampfireBlock.LIT)) continue;
                     var fire = (CampfireBlockEntity) station.machine;
+                    if (CampfireWindow.ENABLED && lit++ % 2 != 0) {
+                        if (local == 64) {
+                            var slots = fire.getItems();
+                            slots.set(0, new ItemStack(Items.BEEF));
+                            slots.set(0, ItemStack.EMPTY);
+                        }
+                        continue;
+                    }
                     if (local == 24) {
                         if (!fire.placeFood(null, new ItemStack(Items.BEEF), 200)) throw new AssertionError("Missing food");
                     } else world.setBlockAndUpdate(pos, fire.getBlockState().setValue(CampfireBlock.LIT, false));

@@ -49,6 +49,9 @@ public final class ChronosLab {
     private static final TicketType<Integer> BASE = TicketType.create("chronos_lab", Integer::compareTo);
     private static ChronosLab lab;
     static ChronosWorkshop workshop() { return lab == null ? null : lab.workshop; }
+    static boolean sleepWindow() {
+        return lab != null && lab.step >= lab.warmup && lab.phase < lab.modes.length && !lab.modes[lab.phase].equals("off");
+    }
     public static HeldMapProbe heldMap() { return lab == null ? null : lab.heldMap; }
     record Visit(int phase, String mode, int elapsed, BlockPos furnace) {}
     static volatile Visit visit;
