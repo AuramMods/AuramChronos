@@ -6,6 +6,7 @@
   "refmap": "auramchronos-smoke.refmap.json",
   "mixins": [
     "ChronosRequestProbe",
+    "ChronosSearchProbe",
     "ChronosPoiProbe",
     "ChronosWorkshopProbe",
     "ChronosDispatchProbe",

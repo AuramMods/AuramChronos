@@ -78,6 +78,7 @@ final class ChronosVillage {
 
     void tick(ServerLevel world, int step) {
         if (edits > 0 && step > 0 && step % edits == 0) {
+            ChronosLab.gateEdit();
             gate(world, ++changes % 2 == 1);
         }
         for (int index = 0; index < walkers.size(); index++) {

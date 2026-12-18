@@ -92,6 +92,8 @@ public final class ChronosLab {
     private boolean generation, travel;
     private final java.util.Set<Villager> observed = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
     private final List<Requests> demand = new ArrayList<>();
+    private SearchDemand searchDemand;
+    static void gateEdit() { if (lab.searchDemand != null) lab.searchDemand.edit(); }
     private Requests observer;
 
     public static final class Requests {
@@ -102,6 +104,7 @@ public final class ChronosLab {
         private transient int depth;
 
         public long clock() { return lab.threads.getCurrentThreadCpuTime(); }
+        public SearchDemand searchDemand() { return lab.searchDemand; }
         public boolean enter() { return depth++ == 0; }
         public void leave() { depth--; }
 
@@ -533,7 +536,11 @@ public final class ChronosLab {
         intervalCpu = cpu - priorCpu;
         priorStart = start;
         priorCpu = cpu;
-        if (!observed.isEmpty() && step >= warmup) observer = new Requests();
+        if (!observed.isEmpty() && step >= warmup) {
+            observer = new Requests();
+            if (step == warmup && Boolean.getBoolean("lab.searchDemand")) searchDemand = new SearchDemand();
+            if (searchDemand != null) searchDemand.begin(server.getTickCount());
+        }
         if (Boolean.getBoolean("lab.reload") && step == warmup + ticks / 2) {
             reload = server.reloadResources(server.getPackRepository().getSelectedIds());
         }
@@ -550,6 +557,7 @@ public final class ChronosLab {
         for (var base : bases) exercise(world, base);
         if (workshop != null) workshop.change(world, step - warmup);
         for (var village : villages) village.tick(world, step >= warmup ? step - warmup : step);
+        if (searchDemand != null) searchDemand.start(observed);
         if (navigation != null && step % 5 == 0) {
             for (var base : bases) {
                 var route = navigation.measure(threads, world, base.villagers.get(0).villager, step % 10 == 0);
@@ -670,6 +678,7 @@ public final class ChronosLab {
         }
         if (step >= warmup) {
             if (observer != null) {
+                if (searchDemand != null) searchDemand.end(observed);
                 demand.add(observer);
                 observer = null;
             }
@@ -690,6 +699,10 @@ public final class ChronosLab {
             reload = null;
         }
         String prefix = phase + "-" + modes[phase];
+        if (searchDemand != null) {
+            Files.writeString(Path.of(prefix + "-searches.json"), new Gson().toJson(searchDemand));
+            searchDemand = null;
+        }
         if (switchback != null) {
             Chronos.start(server, Chronos.Mode.OFF, 0);
             Files.writeString(Path.of(prefix + "-arms.json"), new Gson().toJson(switchback.blocks));
