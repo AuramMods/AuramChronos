@@ -41,7 +41,7 @@ import java.util.function.UnaryOperator;
 public final class Chronos {
     public enum Site {
         FURNACE, SMOKER, DETECTOR, HOPPER, ITEMS, LIVING, GROUND, POI, PICKUP, BOTTLES, FORAGE, EXPLORER, SURVEY,
-        CAMPFIRE, STANDBY, DISPATCH, SLEEP, SHULKER, ROUTES;
+        CAMPFIRE, STANDBY, DISPATCH, SLEEP, SHULKER, ROUTES, RANGE;
         boolean explicit() {
             return switch (this) {
                 case FURNACE, SMOKER, DETECTOR, HOPPER, ITEMS, LIVING -> false;
@@ -73,6 +73,7 @@ public final class Chronos {
     private final MachineReads reads = new MachineReads(this, catalog);
     final IdleTickers idle = new IdleTickers(catalog);
     final TickOrder.Counts sleepCounts = new TickOrder.Counts();
+    final TickOrder.RangeCounts rangeCounts = new TickOrder.RangeCounts();
     static final Set<Site> SLEEPERS = Set.of(Site.CAMPFIRE, Site.SHULKER, Site.DETECTOR);
     private Set<Site> sleepers = Set.of();
 
@@ -390,6 +391,7 @@ public final class Chronos {
         if (forage != null) result.put("forage", forage.snapshot());
         if (capturing()) result.put("admissions", lane.admissions());
         if (routes != null) result.put("routes", routes.snapshot());
+        if (mode(Site.RANGE) != Mode.OFF) result.put("range", rangeCounts.snapshot());
         if (mode(Site.SLEEP) != Mode.OFF) {
             result.put("sleep", sleepTotals());
             result.put("sleepSites", sleepSites());
@@ -455,6 +457,7 @@ public final class Chronos {
                 + (poi == null ? "" : " poi=" + poi.snapshot())
                 + (routes == null ? "" : " routes=" + stats.get(Site.ROUTES).outcomes)
                 + (mode(Site.SLEEP) == Mode.OFF ? "" : " sleepSites=" + sleepSites() + " sleep=" + sleepTotals())
+                + (mode(Site.RANGE) == Mode.OFF ? "" : " range=" + rangeCounts.snapshot())
                 + " memo=" + memo + " burst=" + burst + (ground == null ? "" : " terrain=" + ground.status());
     }
 

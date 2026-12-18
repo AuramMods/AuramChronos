@@ -18,6 +18,94 @@ public class TickOrderTest {
 
     private Iterator<String> pass() { return list.pass(counts, () -> true, () -> true); }
 
+    private TickOrder.Cursor<String> groups(boolean apply, TickOrder.RangeCounts totals, boolean[] enabled) {
+        TickOrder.Range<String> range = new TickOrder.Range<>(entry -> switch (entry) {
+            case "hopper", "smoker" -> "first";
+            case "furnace" -> "second";
+            default -> null;
+        }, () -> enabled[0], apply, totals);
+        return (TickOrder.Cursor<String>) list.pass(counts, () -> true, () -> true, range);
+    }
+
+    @Test public void onlyLiveDenialsSkipImmediatePeers() {
+        list.addAll(List.of("hopper", "smoker", "furnace", "furnace", "hopper", "other", "hopper", "smoker"));
+        var totals = new TickOrder.RangeCounts();
+        boolean[] enabled = {true};
+        var cursor = groups(true, totals, enabled);
+        cursor.denied(cursor.next());
+        assertEquals("furnace", cursor.next());
+        assertEquals("furnace", cursor.next());
+        cursor.denied("furnace");
+        assertEquals("hopper", cursor.next());
+        cursor.denied("hopper");
+        assertEquals("other", cursor.next());
+        cursor.denied("other");
+        enabled[0] = false;
+        cursor.denied(cursor.next());
+        assertEquals(List.of("smoker"), drain(cursor));
+        assertEquals(1L, totals.snapshot().get("skipped").longValue());
+        assertEquals(list, drain(pass()));
+        assertTrue(Chronos.Site.RANGE.explicit());
+    }
+
+    @Test public void shadowCountsAdjacencyWithoutChangingOrder() {
+        list.addAll(List.of("hopper", "hopper", "smoker", "furnace", "hopper", "smoker"));
+        var totals = new TickOrder.RangeCounts();
+        var cursor = groups(false, totals, new boolean[]{true});
+        for (String entry : list) {
+            assertEquals(entry, cursor.next());
+            cursor.denied(entry);
+        }
+        assertFalse(cursor.hasNext());
+        assertEquals(3L, totals.snapshot().get("adjacent").longValue());
+        assertEquals(0L, totals.snapshot().get("skipped").longValue());
+    }
+
+    @Test public void anInterveningCallbackCanActivateAndDeactivateTheSameChunk() {
+        list.addAll(List.of("hopper", "smoker", "enable", "hopper", "smoker", "disable", "hopper", "smoker"));
+        var totals = new TickOrder.RangeCounts();
+        var range = new TickOrder.Range<String>(entry -> switch (entry) {
+            case "hopper", "smoker" -> "chunk";
+            default -> null;
+        }, () -> true, true, totals);
+        var cursor = (TickOrder.Cursor<String>) list.pass(null, () -> false, () -> false, range);
+        var visits = new ArrayList<String>();
+        boolean active = false;
+        while (cursor.hasNext()) {
+            String entry = cursor.next();
+            visits.add(entry);
+            switch (entry) {
+                case "enable" -> active = true;
+                case "disable" -> active = false;
+                default -> { if (!active) cursor.denied(entry); }
+            }
+        }
+        assertEquals(List.of("hopper", "enable", "hopper", "smoker", "disable", "hopper"), visits);
+        assertEquals(2L, totals.snapshot().get("skipped").longValue());
+        assertEquals(list, drain(list.pass(null, () -> false, () -> false)));
+    }
+
+    @Test public void removalAndReplacementAreBarriersEvenWithSleepingNeighbors() {
+        list.addAll(List.of("hopper", "smoker", "removed", "hopper", "smoker", "fire", "after"));
+        var cursor = pass();
+        for (int index = 0; index < 5; index++) cursor.next();
+        assertEquals("fire", cursor.next());
+        assertTrue(list.park("fire", counts, wake));
+        var groups = groups(true, new TickOrder.RangeCounts(), new boolean[]{true});
+        groups.denied(groups.next());
+        assertEquals("removed", groups.next());
+        groups.remove();
+        assertEquals("hopper", groups.next());
+        groups.denied("hopper");
+        assertEquals(List.of("after"), drain(groups));
+        wake.inputChanged();
+        groups = groups(true, new TickOrder.RangeCounts(), new boolean[]{true});
+        String original = groups.next();
+        list.set(0, "furnace");
+        groups.denied(original);
+        assertEquals(List.of("smoker", "hopper", "smoker", "fire", "after"), drain(groups));
+    }
+
     private List<String> drain(Iterator<String> iterator) {
         var result = new ArrayList<String>();
         iterator.forEachRemaining(result::add);

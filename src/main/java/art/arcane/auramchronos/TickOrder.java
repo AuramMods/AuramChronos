@@ -11,9 +11,24 @@ import java.util.List;
 import java.util.Map;
 import java.util.NoSuchElementException;
 import java.util.function.BooleanSupplier;
+import java.util.function.Function;
 import java.util.function.UnaryOperator;
 
 public final class TickOrder<Entry> extends ArrayList<Entry> {
+    public interface Cursor<Entry> extends Iterator<Entry> {
+        void denied(Object entry);
+    }
+
+    static final class RangeCounts {
+        private long denied, adjacent, skipped;
+
+        Map<String, Long> snapshot() {
+            return Map.of("denied", denied, "adjacent", adjacent, "skipped", skipped);
+        }
+    }
+
+    record Range<Entry>(Function<Entry, Object> chunk, BooleanSupplier permitted, boolean apply, RangeCounts counts) {}
+
     static final class Counts {
         private long parked, clockParks, skipped, writes, lifecycle, resets, shifted;
 
@@ -149,20 +164,39 @@ public final class TickOrder<Entry> extends ArrayList<Entry> {
     }
 
     Iterator<Entry> pass(Counts counts, BooleanSupplier permitted, BooleanSupplier clockQuiet) {
+        return pass(counts, permitted, clockQuiet, null);
+    }
+
+    Iterator<Entry> pass(Counts counts, BooleanSupplier permitted, BooleanSupplier clockQuiet, Range<Entry> range) {
         current = -1;
         if (mask.counts != counts || layout != modCount) {
             mask.reset();
             mask.counts = counts;
             layout = modCount;
         } else mask.compact();
-        if (sharedRange || counts == null) return iterator();
-        return new Iterator<>() {
+        if (sharedRange || counts == null && range == null) return iterator();
+        return new Cursor<>() {
             private int next, last = -1, expected = modCount;
+
+            @Override public void denied(Object entry) {
+                if (range == null || current != last || last < 0 || expected != modCount || sharedRange
+                        || get(last) != entry || !range.permitted.getAsBoolean()) return;
+                current = -1;
+                Object chunk = range.chunk.apply(get(last));
+                if (chunk == null) return;
+                range.counts.denied++;
+                while (next < size() && range.chunk.apply(get(next)) == chunk) {
+                    range.counts.adjacent++;
+                    if (!range.apply) break;
+                    next++;
+                    range.counts.skipped++;
+                }
+            }
 
             @Override public boolean hasNext() {
                 current = -1;
                 int slot = next + mask.offset;
-                if (mask.asleep.get(slot)) {
+                if (counts != null && mask.asleep.get(slot)) {
                     if (mask.counts != counts || !permitted.getAsBoolean()) mask.reset();
                     else {
                         int skipped = mask.nextAwake(slot, clockQuiet) - slot;

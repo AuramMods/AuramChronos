@@ -3,6 +3,7 @@ package art.arcane.auramchronos;
 import art.arcane.auramchronos.mixin.minecraft.ChronosTimings;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.NonNullList;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.profiling.InactiveProfiler;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
@@ -12,6 +13,9 @@ import net.minecraft.world.level.block.entity.BlockEntityTicker;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.entity.CampfireBlockEntity;
 import net.minecraft.world.level.block.entity.DaylightDetectorBlockEntity;
+import net.minecraft.world.level.block.entity.FurnaceBlockEntity;
+import net.minecraft.world.level.block.entity.HopperBlockEntity;
+import net.minecraft.world.level.block.entity.SmokerBlockEntity;
 import net.minecraft.world.level.block.entity.TickingBlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
@@ -26,12 +30,17 @@ import static art.arcane.auramchronos.Chronos.*;
 public final class MachineDispatch {
     public static final boolean ENABLED = Boolean.getBoolean("auramchronos.dispatch");
     public static final boolean SLEEP = ENABLED && Boolean.getBoolean("auramchronos.sleep");
+    public static final boolean RANGE = Boolean.getBoolean("auramchronos.range");
 
     public interface Order {
         List<TickingBlockEntity> auramchronos$order();
     }
 
-    public interface Source {
+    public interface Grouped {
+        LevelChunk auramchronos$group(Level world);
+    }
+
+    public interface Source extends Grouped {
         boolean auramchronos$skipBoundTick(Object wrapper);
         void auramchronos$wake();
     }
@@ -102,9 +111,28 @@ public final class MachineDispatch {
     }
 
     public static Iterator<TickingBlockEntity> pass(Level world, TickOrder<TickingBlockEntity> order) {
-        var runtime = scheduler(world);
+        var runtime = SLEEP ? scheduler(world) : null;
+        var grouping = RANGE && world.getClass() == ServerLevel.class ? Chronos.current(world, Site.RANGE) : null;
+        TickOrder.Range<TickingBlockEntity> range = grouping == null ? null : new TickOrder.Range<>(
+                entry -> entry instanceof Grouped grouped ? grouped.auramchronos$group(world) : null,
+                () -> Chronos.current(world, Site.RANGE) == grouping && !observed(world),
+                grouping.mode(Site.RANGE) == Mode.APPLY, grouping.rangeCounts);
         return order.pass(runtime == null ? null : runtime.sleepCounts, () -> scheduler(world) == runtime,
-                () -> runtime.clockQuiet(world));
+                () -> runtime.clockQuiet(world), range);
+    }
+
+    public static LevelChunk group(Level world, LevelChunk chunk, BlockEntity machine) {
+        var type = machine.getClass();
+        if (type != HopperBlockEntity.class && type != FurnaceBlockEntity.class && type != SmokerBlockEntity.class)
+            return null;
+        if (machine.isRemoved() || machine.getLevel() != world || chunk.getLevel() != world) return null;
+        var pos = machine.getBlockPos();
+        if (pos.getClass() != BlockPos.class || pos.getX() >> 4 != chunk.getPos().x || pos.getZ() >> 4 != chunk.getPos().z)
+            return null;
+        var block = machine.getBlockState().getBlock();
+        if (type == HopperBlockEntity.class) return block == Blocks.HOPPER ? chunk : null;
+        if (type == FurnaceBlockEntity.class) return block == Blocks.FURNACE ? chunk : null;
+        return block == Blocks.SMOKER ? chunk : null;
     }
 
     public static boolean skip(LevelChunk chunk, BlockEntity machine, BlockEntityTicker<?> ticker, Object wrapper) {
