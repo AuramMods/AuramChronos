@@ -37,11 +37,15 @@ restore vanilla campfire lists. This experiment is not in the 1.0.0 release.
 The [sleep experiment](https://github.com/AuramMods/Auram/blob/main/docs/CHRONOS_LAB.md#sleep-and-wake-replay)
 adds `-Dauramchronos.sleep=true` alongside the dispatch flag. Run `/chronos apply campfire`,
 `/chronos apply dispatch` and `/chronos apply sleep` on a disposable server.
-After an empty lit regular campfire proves quiet, `TickOrder` skips its slot
-in the server loop until an inventory write, lifecycle change or list reset.
-An earlier machine can wake it for the same tick. Other readers still see the
-whole list. Stands and unlit fires never park. `/chronos off sleep` restores
-visits. Restart without both flags to restore the original list classes.
+`TickOrder` skips an empty lit regular campfire until its slots change.
+`/chronos apply shulker` lets a settled uncolored vanilla box sleep until
+its lid needs a tick. A hopper can still fill it. An earlier machine can
+wake either ticker for its normal turn in the same tick. Removing a ticker
+through the server iterator leaves unrelated sleepers alone. Reordering
+the list or changing sessions discards the sleep proofs. Other readers
+still see the whole list. Stands and unlit fires never park.
+`/chronos off sleep` restores visits. Restart without both flags to restore
+the original list classes.
 This is a source-only scheduling experiment, not a recommendation to enable it.
 
 ## Continue development here

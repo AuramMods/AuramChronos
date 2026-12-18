@@ -1,6 +1,7 @@
 package art.arcane.auramchronos;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.BitSet;
 import java.util.Collection;
 import java.util.Comparator;
@@ -14,37 +15,86 @@ import java.util.function.UnaryOperator;
 
 public final class TickOrder<Entry> extends ArrayList<Entry> {
     static final class Counts {
-        private long parked, skipped, writes, lifecycle, resets;
+        private long parked, skipped, writes, lifecycle, resets, shifted;
 
         Map<String, Long> snapshot() {
-            return Map.of("parked", parked, "skipped", skipped, "writes", writes, "lifecycle", lifecycle, "resets", resets);
+            return Map.of("parked", parked, "skipped", skipped, "writes", writes, "lifecycle", lifecycle,
+                    "resets", resets, "shifted", shifted);
         }
     }
 
     private static final class Mask {
+        private static final Wake[] EMPTY = new Wake[0];
         final BitSet asleep = new BitSet();
-        long generation;
+        private final BitSet removed = new BitSet();
+        private Wake[] tickets = EMPTY;
+        private int offset;
         Counts counts;
+
+        void park(int index, Wake wake) {
+            int slot = index + offset;
+            if (slot >= tickets.length) tickets = Arrays.copyOf(tickets, Math.max(slot + 16, tickets.length * 2));
+            if (tickets[slot] != null) tickets[slot].wake(false);
+            wake.wake(false);
+            tickets[slot] = wake;
+            wake.index = slot;
+            wake.mask = this;
+            asleep.set(slot);
+            counts.parked++;
+        }
+
+        void remove(int index) {
+            int slot = index + offset;
+            if (asleep.get(slot)) tickets[slot].wake(false);
+            if (slot < asleep.length()) {
+                removed.set(slot);
+                offset++;
+            }
+        }
+
+        void compact() {
+            if (offset == 0) return;
+            int gap = removed.nextSetBit(0);
+            int shift = 0;
+            for (int slot = asleep.nextSetBit(gap); slot >= 0; slot = asleep.nextSetBit(slot + 1)) {
+                while (gap >= 0 && gap < slot) {
+                    shift++;
+                    gap = removed.nextSetBit(gap + 1);
+                }
+                int destination = slot - shift;
+                Wake wake = tickets[slot];
+                tickets[slot] = null;
+                tickets[destination] = wake;
+                wake.index = destination;
+                asleep.clear(slot);
+                asleep.set(destination);
+                counts.shifted++;
+            }
+            removed.clear();
+            offset = 0;
+        }
 
         void reset() {
             if (!asleep.isEmpty()) {
                 counts.resets++;
                 asleep.clear();
             }
-            generation++;
+            removed.clear();
+            offset = 0;
+            tickets = EMPTY;
         }
     }
 
     public static final class Wake {
         private Mask mask;
-        private long generation;
         private int index;
 
         public void inputChanged() { wake(true); }
 
         void wake(boolean write) {
             if (mask == null) return;
-            if (mask.generation == generation && mask.asleep.get(index)) {
+            if (index < mask.tickets.length && mask.tickets[index] == this) {
+                mask.tickets[index] = null;
                 mask.asleep.clear(index);
                 if (write) mask.counts.writes++;
                 else mask.counts.lifecycle++;
@@ -73,12 +123,7 @@ public final class TickOrder<Entry> extends ArrayList<Entry> {
 
     boolean park(Object entry, Counts counts, Wake wake) {
         if (sharedRange || mask.counts != counts || layout != modCount || current < 0 || get(current) != entry) return false;
-        wake.wake(false);
-        wake.index = current;
-        wake.generation = mask.generation;
-        wake.mask = mask;
-        mask.asleep.set(current);
-        counts.parked++;
+        mask.park(current, wake);
         return true;
     }
 
@@ -88,19 +133,20 @@ public final class TickOrder<Entry> extends ArrayList<Entry> {
             mask.reset();
             mask.counts = counts;
             layout = modCount;
-        }
+        } else mask.compact();
         if (sharedRange || counts == null) return iterator();
         return new Iterator<>() {
             private int next, last = -1, expected = modCount;
 
             @Override public boolean hasNext() {
                 current = -1;
-                if (mask.asleep.get(next)) {
+                int slot = next + mask.offset;
+                if (mask.asleep.get(slot)) {
                     if (mask.counts != counts || !permitted.getAsBoolean()) mask.reset();
                     else {
-                        int start = next;
-                        next = mask.asleep.nextClearBit(start);
-                        counts.skipped += next - start;
+                        int skipped = mask.asleep.nextClearBit(slot) - slot;
+                        next += skipped;
+                        counts.skipped += skipped;
                     }
                 }
                 return next != size();
@@ -118,8 +164,8 @@ public final class TickOrder<Entry> extends ArrayList<Entry> {
                 if (expected != modCount) throw new ConcurrentModificationException();
                 TickOrder.this.remove(last);
                 expected = layout = modCount;
-                mask.reset();
-                next = last;
+                mask.remove(last);
+                next--;
                 current = last = -1;
             }
         };

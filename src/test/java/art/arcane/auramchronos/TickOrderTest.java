@@ -7,6 +7,7 @@ import java.util.Collections;
 import java.util.ConcurrentModificationException;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Random;
 
 import static org.junit.Assert.*;
 
@@ -85,20 +86,145 @@ public class TickOrderTest {
         assertEquals(1024L, (long) counts.snapshot().get("skipped"));
     }
 
-    @Test public void nativeRemovalKeepsTheSuccessorAndRejectsStaleTickets() {
+    @Test public void nativeRemovalKeepsTheSuccessorAsleepUntilItsOwnWake() {
         prepare();
         var cursor = pass();
         assertEquals("before", cursor.next());
         cursor.remove();
         assertThrows(IllegalStateException.class, cursor::remove);
-        assertEquals("fire", cursor.next());
         assertEquals("after", cursor.next());
         var other = new TickOrder.Wake();
         assertTrue(list.park("after", counts, other));
+        assertFalse(cursor.hasNext());
+        assertFalse(pass().hasNext());
         wake.wake(true);
         assertEquals(List.of("fire"), drain(pass()));
         other.wake(false);
         assertEquals(list, drain(pass()));
+        assertEquals(0L, (long) counts.snapshot().get("resets"));
+    }
+
+    @Test public void removalBatchKeepsBothSidesAndCanWakeAShiftedSlotInTheSamePass() {
+        var left = new TickOrder.Wake();
+        var right = new TickOrder.Wake();
+        list.addAll(List.of("left", "gone", "fire", "gone", "writer", "right", "gone"));
+        var cursor = pass();
+        while (cursor.hasNext()) {
+            String name = cursor.next();
+            if (name.equals("left")) assertTrue(list.park(name, counts, left));
+            if (name.equals("fire")) assertTrue(list.park(name, counts, wake));
+            if (name.equals("right")) assertTrue(list.park(name, counts, right));
+        }
+        cursor = pass();
+        for (int index = 0; index < 2; index++) {
+            assertEquals("gone", cursor.next());
+            cursor.remove();
+        }
+        assertEquals("writer", cursor.next());
+        right.inputChanged();
+        assertEquals("right", cursor.next());
+        assertTrue(list.park("right", counts, right));
+        assertEquals("gone", cursor.next());
+        cursor.remove();
+        assertFalse(cursor.hasNext());
+        list.add("new");
+        assertEquals(List.of("left", "fire", "writer", "right", "new"), list);
+        assertEquals(List.of("writer", "new"), drain(pass()));
+        wake.inputChanged();
+        assertEquals(List.of("fire", "writer", "new"), drain(pass()));
+        left.inputChanged();
+        right.inputChanged();
+        assertEquals(list, drain(pass()));
+    }
+
+    @Test public void interruptedPassCannotTransferARemovedMachinesTicket() {
+        prepare();
+        var removed = new TickOrder.Wake();
+        var cursor = pass();
+        assertTrue(list.park(cursor.next(), counts, removed));
+        cursor.remove();
+        assertEquals(List.of("after"), drain(pass()));
+        removed.inputChanged();
+        assertEquals(List.of("after"), drain(pass()));
+        wake.inputChanged();
+        assertEquals(list, drain(pass()));
+    }
+
+    @Test public void unloadMovesEachRemainingTicketOnceEvenAcrossManyRemovals() {
+        for (int index = 0; index < 256; index++) list.add("gone");
+        for (int index = 0; index < 1024; index++) list.add("quiet");
+        var cursor = pass();
+        while (cursor.hasNext()) {
+            String entry = cursor.next();
+            if (entry.equals("quiet")) assertTrue(list.park(entry, counts, new TickOrder.Wake()));
+        }
+        cursor = pass();
+        while (cursor.hasNext()) {
+            assertEquals("gone", cursor.next());
+            cursor.remove();
+        }
+        assertFalse(pass().hasNext());
+        assertFalse(pass().hasNext());
+        assertEquals(1024, list.size());
+        assertEquals(1024L, (long) counts.snapshot().get("shifted"));
+        assertEquals(3072L, (long) counts.snapshot().get("skipped"));
+    }
+
+    @Test public void resetDuringAShiftCannotWakeOrSkipAReplacement() {
+        prepare();
+        var cursor = pass();
+        cursor.next();
+        cursor.remove();
+        list.set(0, "replacement");
+        assertEquals("replacement", cursor.next());
+        var replacement = new TickOrder.Wake();
+        assertTrue(list.park("replacement", counts, replacement));
+        assertEquals(List.of("after"), drain(cursor));
+        assertEquals(List.of("after"), drain(pass()));
+        cursor = pass();
+        assertTrue(list.park(cursor.next(), counts, new TickOrder.Wake()));
+        wake.inputChanged();
+        assertFalse(pass().hasNext());
+        replacement.inputChanged();
+        assertEquals(List.of("replacement"), drain(pass()));
+        list.remove(0);
+        assertEquals(List.of("after"), drain(pass()));
+    }
+
+    @Test public void randomizedChurnMatchesAnIndependentAwakeList() {
+        var order = new TickOrder<Integer>();
+        var tickets = new ArrayList<TickOrder.Wake>();
+        var awake = new ArrayList<Boolean>();
+        var random = new Random(104729);
+        for (int round = 0; round < 200; round++) {
+            for (int index = 0; index < (round == 0 ? 1024 : 12); index++) {
+                order.add(tickets.size());
+                tickets.add(new TickOrder.Wake());
+                awake.add(true);
+            }
+            var expected = new ArrayList<>(order);
+            var cursor = order.pass(counts, () -> true);
+            var reference = expected.iterator();
+            while (reference.hasNext()) {
+                Integer entry = reference.next();
+                if (!awake.get(entry)) continue;
+                assertSame(entry, cursor.next());
+                int target = random.nextInt(tickets.size());
+                tickets.get(target).inputChanged();
+                awake.set(target, true);
+                if (random.nextBoolean()) {
+                    assertTrue(order.park(entry, counts, tickets.get(entry)));
+                    awake.set(entry, false);
+                }
+                if (random.nextInt(6) == 0) {
+                    cursor.remove();
+                    reference.remove();
+                }
+            }
+            assertFalse(cursor.hasNext());
+            assertEquals(expected, order);
+        }
+        assertEquals(0L, (long) counts.snapshot().get("resets"));
     }
 
     @Test public void replacementReorderAndViewsCannotInheritSleep() {
