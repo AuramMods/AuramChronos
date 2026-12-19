@@ -26,7 +26,8 @@ abstract class ChronosSearchProbe {
                                     int tolerance, float multiplier, Operation<Path> original) {
         var sample = ChronosLab.observer(mob);
         var demand = sample == null ? null : sample.searchDemand();
-        if (demand == null || !demand.enter()) return original.call(region, mob, targets, range, tolerance, multiplier);
+        if (demand == null || !demand.enter(nodeEvaluator, targets.size()))
+            return original.call(region, mob, targets, range, tolerance, multiplier);
         try {
             long origin = mob.blockPosition().asLong();
             boolean onGround = mob.onGround();

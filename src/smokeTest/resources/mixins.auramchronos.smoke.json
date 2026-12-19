@@ -12,6 +12,7 @@
     "ChronosBrainProbe",
     "ChronosRequestProbe",
     "ChronosSearchProbe",
+    "ChronosFloorProbe",
     "ChronosPoiProbe",
     "ChronosWorkshopProbe",
     "ChronosDispatchProbe",

@@ -7,7 +7,9 @@ import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.ai.behavior.BlockPosTracker;
 import net.minecraft.world.entity.ai.memory.MemoryModuleType;
 import net.minecraft.world.entity.npc.Villager;
+import net.minecraft.world.level.pathfinder.NodeEvaluator;
 import net.minecraft.world.level.pathfinder.Path;
+import net.minecraft.world.level.pathfinder.WalkNodeEvaluator;
 import org.apache.commons.lang3.mutable.MutableLong;
 
 import java.util.ArrayList;
@@ -69,13 +71,15 @@ public final class SearchDemand {
 
     private record Search(int tick, int revision, int subject, long origin, List<Long> targets, float range, int tolerance,
                           float multiplier, int limit, boolean ground, boolean onGround, long started,
-                          long elapsed, long cpu, String outcome, List<Long> nodes, Signal previous, Signal current) {}
+                          long elapsed, long cpu, String outcome, List<Long> nodes, Signal previous, Signal current,
+                          FloorProbe floor) {}
 
     private final transient Map<Mob, Signal> previous = new IdentityHashMap<>(), current = new IdentityHashMap<>();
     private final List<Search> searches = new ArrayList<>();
     private int endSignals, startSignals;
     private transient int tick, revision;
-    private transient boolean active;
+    private transient NodeEvaluator active;
+    private transient FloorProbe floor;
 
     void begin(int tick) { this.tick = tick; }
     void edit() { revision++; }
@@ -98,13 +102,20 @@ public final class SearchDemand {
         }
     }
 
-    public boolean enter() {
-        if (active) return false;
-        active = true;
+    public boolean enter(NodeEvaluator evaluator, int targets) {
+        if (active != null) return false;
+        active = evaluator;
+        if (FloorProbe.ENABLED && targets == 5 && evaluator.getClass() == WalkNodeEvaluator.class)
+            floor = new FloorProbe();
         return true;
     }
 
-    public void leave() { active = false; }
+    public FloorProbe floor(NodeEvaluator evaluator) { return evaluator == active ? floor : null; }
+
+    public void leave() {
+        active = null;
+        floor = null;
+    }
 
     public void record(Mob mob, long origin, List<Long> targets, float range, int tolerance, float multiplier,
                        int limit, boolean ground, boolean onGround, long started, long elapsed, long cpu, Path path) {
@@ -112,6 +123,6 @@ public final class SearchDemand {
         if (path != null) for (int index = 0; index < path.getNodeCount(); index++) nodes.add(path.getNodePos(index).asLong());
         searches.add(new Search(tick, revision, mob.getId(), origin, targets, range, tolerance, multiplier, limit, ground, onGround,
                 started, elapsed, cpu, path == null ? "missing" : path.canReach() ? "reached" : "partial", nodes,
-                previous.get(mob), current.get(mob)));
+                previous.get(mob), current.get(mob), floor));
     }
 }
