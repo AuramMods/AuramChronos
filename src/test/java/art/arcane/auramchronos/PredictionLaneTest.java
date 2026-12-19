@@ -107,6 +107,98 @@ public class PredictionLaneTest {
         }
     }
 
+    private static Priority shadow(int chunk) { return new Priority(area(chunk).area(), 21, 0, chunk, SHADOW); }
+
+    @Test public void onlyImmediateLiveDemandCanTakeACompletedForecastSlot() {
+        try (var lane = new PredictionLane(new Limits(0, 2, 400, 5, 2, Long.MAX_VALUE))) {
+            var far = lane.offerForecast(1, 20, shadow(9), 100, value -> value, () -> 9);
+            var near = lane.offerForecast(2, 20, shadow(2), 100, value -> value, () -> 2);
+            var old = far.ticket();
+            var timing = old.ready().timing();
+            assertNull(lane.offer(1, 21, area(1), 100, value -> value, () -> 1));
+            assertNull(lane.offer(3, 20, area(1), 100, value -> value, () -> 1));
+            assertNull(lane.offer(3, 21, shadow(1), 100, value -> value, () -> 1));
+            assertNull(lane.offer(3, 21, area(1), 401, value -> value, () -> 1));
+            assertEquals(0, lane.status().forecastYields());
+            assertEquals(200, lane.status().forecastBytes());
+            var live = lane.offer(3, 21, area(1), 100, value -> value, () -> 1);
+            assertEquals(Integer.valueOf(1), live.ready().value());
+            assertNull(far.ticket());
+            assertEquals(timing.end() - timing.start(), far.retiredNanos());
+            assertNull(old.ready());
+            assertFalse(lane.consume(1, old));
+            assertEquals(Integer.valueOf(2), near.ticket().ready().value());
+            assertEquals(1, lane.status().forecastYields());
+            assertEquals(0, lane.status().cancelled());
+            assertEquals(2, lane.status().highWater());
+            assertTrue(lane.retire(3, live));
+            var replacement = lane.offer(1, 21, area(9), 100, value -> value, () -> 4);
+            assertFalse(lane.retire(1, old));
+            assertTrue(lane.consume(1, replacement));
+            lane.expire(22);
+            assertNull(near.ticket());
+            assertEquals(0, lane.status().held());
+            assertEquals(0, lane.status().forecastHeld());
+        }
+    }
+
+    @Test public void aSingleVictimMustResolveBothAreaAndBytePressure() {
+        try (var lane = new PredictionLane(new Limits(0, 4, 300, 8, 1, Long.MAX_VALUE))) {
+            var small = lane.offerForecast(1, 20, shadow(1), 50, value -> value, () -> 1);
+            var large = lane.offerForecast(2, 20, shadow(2), 200, value -> value, () -> 2);
+            assertNull(lane.offer(3, 21, area(1), 101, value -> value, () -> 3));
+            assertEquals(0, lane.status().forecastYields());
+            assertNotNull(lane.offer(3, 21, area(1), 25, value -> value, () -> 3));
+            assertNull(small.ticket());
+            assertNotNull(large.ticket());
+            assertNotNull(lane.offer(4, 21, area(3), 275, value -> value, () -> 4));
+            assertNull(large.ticket());
+            assertEquals(300, lane.status().bytes());
+            assertEquals(2, lane.status().forecastYields());
+            assertNull(lane.offer(5, 21, area(4), 1, value -> value, () -> 5));
+        }
+    }
+
+    @Test public void captureBudgetAndNonRevocableTicketsStayAuthoritative() {
+        try (var lane = new PredictionLane(new Limits(0, 2, 200, 1, 2, Long.MAX_VALUE))) {
+            var forecast = lane.offerForecast(1, 20, shadow(1), 100, value -> value, () -> 1);
+            var fixed = lane.offer(2, 21, shadow(2), 100, value -> value, () -> 2);
+            assertNull(lane.offer(3, 21, area(3), 100, value -> value, () -> 3));
+            assertEquals(Long.valueOf(1), lane.status().declined().get("copy-budget"));
+            assertTrue(lane.consume(1, forecast.ticket()));
+            var due = new Priority(area(3).area(), 22, 0, 0, LIVE);
+            assertNull(lane.offer(3, 22, due, 100, value -> value, () -> 3));
+            assertNotNull(fixed.ready());
+            assertNotNull(forecast.ticket());
+            assertEquals(0, lane.status().forecastYields());
+        }
+    }
+
+    @Test(timeout = 10000) public void runningAndQueuedForecastsKeepTheirReservationsUntilRetired() throws Exception {
+        var started = new CountDownLatch(1);
+        var gate = new CountDownLatch(1);
+        var lane = new PredictionLane(Limits.defaults(1).withJobs(2));
+        try {
+            var running = lane.offerForecast(1, 20, shadow(1), 100, value -> hold(started, gate), () -> 1);
+            var queued = lane.offerForecast(2, 20, shadow(2), 100, value -> value, () -> 2);
+            lane.dispatch();
+            assertTrue(started.await(3, TimeUnit.SECONDS));
+            assertNull(lane.offer(3, 21, area(3), 100, value -> value, () -> { throw new AssertionError(); }));
+            assertEquals(200, lane.status().forecastBytes());
+            assertEquals(0, lane.status().forecastYields());
+            lane.close();
+            assertNull(running.ticket());
+            assertNull(queued.ticket());
+            assertEquals(0, lane.status().forecastHeld());
+            assertEquals(100, lane.status().bytes());
+        } finally {
+            gate.countDown();
+            lane.close();
+        }
+        while (lane.status().held() != 0) Thread.yield();
+        assertEquals(0, lane.status().bytes());
+    }
+
     @Test public void allFamiliesRetireBeforeTheOnlySlotGoesToLiveWork() {
         var copies = new ArrayList<String>();
         try (var lane = new PredictionLane(new Limits(0, 1, 100, 5, 1, Long.MAX_VALUE), 8)) {

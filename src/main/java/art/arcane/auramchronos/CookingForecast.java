@@ -15,7 +15,7 @@ final class CookingForecast {
     private record Batch(Area area, Map<Long, Sample> samples, double distance) {}
     private record Result(Map<Long, Quiet.Delta> spans) {}
     private final Map<Area, Batch> collecting = new HashMap<>();
-    private final Map<Area, Ticket<Batch, Result>> submitted = new HashMap<>();
+    private final Map<Area, Forecast<Batch, Result>> submitted = new HashMap<>();
     private long batches, samples, verified, rejected, computeNanos;
 
     private static Result predict(Batch batch) {
@@ -35,7 +35,8 @@ final class CookingForecast {
         var next = new Quiet.Recipe(after.burn(), after.progress(), before.duration(), 100, 100, true);
         var snapshot = new Sample(next, machine.getItem(0).getCount(), machine.getItem(1).getCount(), machine.getItem(2).getCount());
         if (group.samples.put(key, snapshot) != null) return true;
-        var job = submitted.get(area);
+        var forecast = submitted.get(area);
+        var job = forecast == null ? null : forecast.ticket();
         if (job == null || job.deadline() != tick) return true;
         var prior = job.input().samples.get(key);
         var answer = job.ready();
@@ -48,10 +49,10 @@ final class CookingForecast {
     }
 
     void prepare(PredictionLane lane, int tick) {
-        submitted.forEach((area, job) -> {
-            var answer = job.ready();
-            if (answer != null) computeNanos += answer.timing().end() - answer.timing().start();
-            lane.retire(area, job);
+        submitted.forEach((area, forecast) -> {
+            var job = forecast.ticket();
+            if (job != null) lane.retire(area, job);
+            computeNanos += forecast.retiredNanos();
         });
         submitted.clear();
         if (collecting.isEmpty()) return;
@@ -59,15 +60,16 @@ final class CookingForecast {
                 : new Priority(group.area, tick + 1, 0, group.distance, SOURCE), (group, priority) -> {
             var area = group.area;
             int count = group.samples.size();
-            var job = lane.offer(area, tick, priority, 1024 + count * 384,
+            var forecast = lane.offerForecast(area, tick, priority, 1024 + count * 384,
                     CookingForecast::predict, () -> new Batch(area, Map.copyOf(group.samples), group.distance));
-            if (job == null) rejected += count;
-            else {
-                batches++;
-                samples += count;
-                submitted.put(area, job);
+            if (forecast == null) {
+                rejected += count;
+                return null;
             }
-            return job;
+            batches++;
+            samples += count;
+            submitted.put(area, forecast);
+            return forecast.ticket();
         });
         collecting.clear();
     }

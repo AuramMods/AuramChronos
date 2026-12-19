@@ -14,6 +14,9 @@ import static art.arcane.auramchronos.SurfaceCorners.*;
 import static art.arcane.auramchronos.api.PredictionLane.*;
 
 public final class MapSurvey implements Lifetime, AutoCloseable {
+    private static final Source LIVE = new Source("SURVEY", Purpose.LIVE);
+    private static final Source SHADOW = new Source("SURVEY", Purpose.SHADOW);
+
     public interface Scope {
         MapSurvey auramchronos$exchange(MapSurvey next);
     }
@@ -70,7 +73,7 @@ public final class MapSurvey implements Lifetime, AutoCloseable {
         if (result == null) {
             long start = System.nanoTime();
             var area = new Area(world.dimension().location().toString(), (minX + SIZE / 2) >> 4, (minZ + SIZE / 2) >> 4);
-            var selected = plan.select(index, new Priority(area, tick, 0, 0));
+            var selected = plan.select(index, new Priority(area, tick, 0, 0, reference == null ? LIVE : SHADOW));
             result = selected.corners();
             runtime.record(world, pos, this, SURVEY, start, System.nanoTime(), WIDTH * SIZE,
                     "surface-strip", Integer.toString(index), selected.reason(), selected.timing());

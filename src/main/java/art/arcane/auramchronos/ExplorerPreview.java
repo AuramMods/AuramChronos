@@ -18,6 +18,8 @@ import static art.arcane.auramchronos.api.PredictionLane.*;
 
 public final class ExplorerPreview implements Lifetime {
     private static final ExplorerCorners KERNEL = new ExplorerCorners();
+    private static final Source LIVE = new Source("EXPLORER", Purpose.LIVE);
+    private static final Source SHADOW = new Source("EXPLORER", Purpose.SHADOW);
 
     private final long lifetime = BIRTHS.incrementAndGet();
     private final Chronos runtime;
@@ -52,7 +54,8 @@ public final class ExplorerPreview implements Lifetime {
             expected.set(quartX, quartY, quartZ);
             return null;
         }, seed) : null;
-        var priority = new Priority(new Area(world.dimension().location().toString(), data.centerX >> 4, data.centerZ >> 4), tick, 0, 0);
+        var area = new Area(world.dimension().location().toString(), data.centerX >> 4, data.centerZ >> 4);
+        var priority = new Priority(area, tick, 0, 0, reference == null ? LIVE : SHADOW);
         plan = new ExplorerBands(runtime.maps(), origin, priority, KERNEL);
     }
 

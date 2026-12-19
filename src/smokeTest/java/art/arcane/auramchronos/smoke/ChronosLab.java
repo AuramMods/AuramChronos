@@ -731,8 +731,8 @@ public final class ChronosLab {
             boolean burst = mode.equals("burst") || mode.equals("burstshadow");
             String action = mode.equals("burstshadow") ? "shadow" : memo || burst ? "apply" : mode;
             commands(server, action + " " + site);
-            if (site.equals("forage")) {
-                if (Boolean.getBoolean("lab.indexed")) commands(server, "apply ground", "apply poi");
+            if (site.equals("forage") && Boolean.getBoolean("lab.indexed")) commands(server, "apply ground", "apply poi");
+            if (site.equals("forage") || site.equals("explorer")) {
                 if (Boolean.getBoolean("lab.forecasts")) commands(server, "shadow furnace", "shadow smoker");
                 if (System.getProperty("lab.jobs") != null) commands(server, "jobs " + Integer.getInteger("lab.jobs"));
             }

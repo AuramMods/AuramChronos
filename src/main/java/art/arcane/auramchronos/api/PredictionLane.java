@@ -21,6 +21,7 @@ import java.util.function.Supplier;
 
 public final class PredictionLane implements AutoCloseable {
     private static final int PROMOTE_AFTER = 3, MEMORY_TICKS = 20, MAX_WAITING_AREAS = 256;
+    private static final int FORECAST_PROBES = 32;
 
     private record Wait(int deadline, int misses) {}
 
@@ -57,7 +58,24 @@ public final class PredictionLane implements AutoCloseable {
     public record Answer<Result>(Result value, Timing timing, String failure) {}
     public record Status(int workers, int jobLimit, int held, int bytes, int queue, int running, long copiedNanos,
                          int highWater, long submitted, long expired, long cancelled, Map<String, Long> declined,
-                         long completed, long queueNanos, long kernelNanos, Long kernelCpu, Long unusedCpu, long arbitrationNanos) {}
+                         long completed, long queueNanos, long kernelNanos, Long kernelCpu, Long unusedCpu, long arbitrationNanos,
+                         int forecastHeld, int forecastBytes, long forecastYields) {}
+
+    public static final class Forecast<Input, Result> {
+        private Ticket<Input, Result> ticket;
+        private long retiredNanos;
+
+        private Forecast(Ticket<Input, Result> ticket) { this.ticket = ticket; }
+
+        public Ticket<Input, Result> ticket() { return ticket; }
+        public long retiredNanos() { return retiredNanos; }
+
+        private void clear() {
+            var answer = ticket.ready();
+            if (answer != null) retiredNanos = answer.timing.end - answer.timing.start;
+            ticket = null;
+        }
+    }
 
     private static final class Capacity {
         final AtomicInteger held = new AtomicInteger(), bytes = new AtomicInteger();
@@ -185,6 +203,8 @@ public final class PredictionLane implements AutoCloseable {
     private final Limits limits;
     private final Capacity capacity = new Capacity();
     private final Map<Object, Ticket<?, ?>> held = new HashMap<>();
+    private final LinkedHashMap<Object, Forecast<?, ?>> forecasts = new LinkedHashMap<>();
+    private long forecastYields;
     private final Map<Area, Integer> areas = new HashMap<>();
     private final LinkedHashMap<Area, Wait> waiting = new LinkedHashMap<>();
     private long budgetDeclines;
@@ -324,6 +344,32 @@ public final class PredictionLane implements AutoCloseable {
         return null;
     }
 
+    public <Input, Result> Forecast<Input, Result> offerForecast(Object key, int tick, Priority priority, int bytes,
+            Operations.Behavior<Input, Result> kernel, Supplier<Input> capture) {
+        if (priority.source.purpose != Purpose.SHADOW) throw new IllegalArgumentException("Not a shadow forecast");
+        var ticket = offer(key, tick, priority, bytes, kernel, capture);
+        if (ticket == null) return null;
+        var forecast = new Forecast<>(ticket);
+        forecasts.put(key, forecast);
+        return forecast;
+    }
+
+    private void yieldForecast(Area area, int bytes) {
+        boolean local = areas.getOrDefault(area, 0) >= limits.areaJobs;
+        int needed = bytes - (limits.bytes - capacity.bytes.get());
+        if (!local && needed <= 0 && capacity.held.get() < limits.jobs) return;
+        Map.Entry<Object, Forecast<?, ?>> victim = null;
+        int probes = 0;
+        for (var entry : forecasts.entrySet()) {
+            if (++probes > FORECAST_PROBES) break;
+            var ticket = entry.getValue().ticket;
+            if (ticket.bytes < needed || local && !area.equals(ticket.priority.area) || ticket.consumed
+                    || ticket.shares.get() != 1 || ticket.answer == null) continue;
+            if (victim == null || ticket.compareTo(victim.getValue().ticket) > 0) victim = entry;
+        }
+        if (victim != null && retire(victim.getKey(), victim.getValue().ticket)) forecastYields++;
+    }
+
     public <Input, Result> Ticket<Input, Result> offer(Object key, int tick, Priority priority, int bytes,
             Operations.Behavior<Input, Result> kernel, Supplier<Input> capture) {
         checkOwner();
@@ -338,12 +384,15 @@ public final class PredictionLane implements AutoCloseable {
             budgetDeclines++;
             return decline("copy-budget");
         }
+        if (bytes < 1 || bytes > limits.bytes) return decline("bytes");
+        if (!forecasts.isEmpty() && priority.deadline == tick && priority.source.purpose == Purpose.LIVE) {
+            yieldForecast(priority.area, bytes);
+        }
         if (capacity.held.get() >= limits.jobs) {
             saturated = true;
             budgetDeclines++;
             return decline("jobs");
         }
-        if (bytes < 1 || bytes > limits.bytes) return decline("bytes");
         if (bytes > limits.bytes - capacity.bytes.get()) {
             saturated = true;
             budgetDeclines++;
@@ -435,7 +484,7 @@ public final class PredictionLane implements AutoCloseable {
     public boolean retire(Object key, Ticket<?, ?> ticket) {
         checkOwner();
         if (!held.remove(key, ticket)) return false;
-        releaseOwner(ticket);
+        releaseOwner(key, ticket);
         return true;
     }
 
@@ -457,7 +506,11 @@ public final class PredictionLane implements AutoCloseable {
         return true;
     }
 
-    private void releaseOwner(Ticket<?, ?> ticket) {
+    private void releaseOwner(Object key, Ticket<?, ?> ticket) {
+        if (!forecasts.isEmpty()) {
+            var forecast = forecasts.remove(key);
+            if (forecast != null) forecast.clear();
+        }
         saturated = false;
         crowded.remove(ticket.priority.area);
         ticket.retired = true;
@@ -483,8 +536,9 @@ public final class PredictionLane implements AutoCloseable {
             var entry = iterator.next();
             var ticket = entry.getValue();
             if (ticket.deadline >= tick) continue;
+            Object key = entry.getKey();
             iterator.remove();
-            releaseOwner(ticket);
+            releaseOwner(key, ticket);
             expired++;
         }
     }
@@ -496,7 +550,7 @@ public final class PredictionLane implements AutoCloseable {
                 totalCopied, highWater, submitted, expired, cancelled, Map.copyOf(declined),
                 capacity.completed.sum(), capacity.queue.sum(), capacity.elapsed.sum(),
                 capacity.metered ? capacity.cpu.sum() : null, capacity.metered ? capacity.cpu.sum() - capacity.used.sum() : null,
-                arbitrationNanos);
+                arbitrationNanos, forecasts.size(), forecasts.values().stream().mapToInt(value -> value.ticket.bytes).sum(), forecastYields);
     }
 
     @Override public void close() {
@@ -504,7 +558,7 @@ public final class PredictionLane implements AutoCloseable {
         closed = true;
         due.clear();
         waiting.clear();
-        held.values().forEach(this::releaseOwner);
+        held.forEach(this::releaseOwner);
         held.clear();
         if (executor != null) executor.shutdown();
     }
