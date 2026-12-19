@@ -69,7 +69,7 @@ final class CookingForecast {
             batches++;
             samples += count;
             submitted.put(area, forecast);
-            return forecast.ticket();
+            return forecast;
         });
         collecting.clear();
     }

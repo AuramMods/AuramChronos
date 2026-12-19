@@ -51,7 +51,7 @@ public class DeadlineQueueTest {
         var copies = new ArrayList<Double>();
         try (var lane = new PredictionLane(new Limits(1, 1, 100, 2, 2, Long.MAX_VALUE), 2)) {
             lane.collectDue(queue.endTick(16, ignored -> fail()), Function.identity(), (notice, priority) ->
-                    lane.offer(notice.area(), 16, priority, 100, value -> value, () -> {
+                    lane.offerForecast(notice.area(), 16, priority, 100, value -> value, () -> {
                         copies.add(priority.distance());
                         return priority.distance();
                     }));

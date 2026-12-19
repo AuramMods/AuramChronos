@@ -47,8 +47,9 @@ public final class RouteTrials {
         final long gameTime;
         final Request request;
         final List<Point> targets;
-        WalkTerrain terrain;
-        Ticket<Input, Result> ticket;
+        Forecast<Input, Result> forecast;
+
+        Ticket<Input, Result> ticket() { return forecast == null ? null : forecast.ticket(); }
 
         Notice(Villager mob, Long2ObjectMap<?> retries, int due, long gameTime, Request request, List<Point> targets) {
             owner = new WeakReference<>(mob);
@@ -127,16 +128,16 @@ public final class RouteTrials {
                 notice.due, 0, Chronos.distance(world, pos), SOURCE);
     }
 
-    private Ticket<Input, Result> submit(Notice notice, Priority priority) {
+    private Forecast<Input, Result> submit(Notice notice, Priority priority) {
         Villager mob = notice.owner.get();
         if (mob == null || !(mob.level() instanceof ServerLevel world)) return null;
-        notice.ticket = lane.offer(notice, notice.due - 1, priority, MAX_BYTES, KERNEL, () -> {
+        notice.forecast = lane.offerForecast(notice, notice.due - 1, priority, MAX_BYTES, KERNEL, () -> {
             Request request = notice.request;
-            notice.terrain = new WalkTerrain(world, request.origin, null);
-            return new Input(notice.terrain.copy(), request.origin, notice.targets, request.range, request.tolerance, request.limit);
+            var terrain = new WalkTerrain(world, request.origin, null);
+            return new Input(terrain.copy(), request.origin, notice.targets, request.range, request.tolerance, request.limit);
         });
-        if (notice.ticket == null) declined++;
-        return notice.ticket;
+        if (notice.forecast == null) declined++;
+        return notice.forecast;
     }
 
     void prepare(int now) {
@@ -151,7 +152,8 @@ public final class RouteTrials {
     }
 
     private void release(Notice notice) {
-        if (notice.ticket != null) lane.retire(notice, notice.ticket);
+        var ticket = notice.ticket();
+        if (ticket != null) lane.retire(notice, ticket);
     }
 
     void clear() {
@@ -172,9 +174,10 @@ public final class RouteTrials {
         long start = System.nanoTime();
         var request = new Request(new Point(origin.x, origin.y, origin.z), range, tolerance, multiplier, limit);
         Notice previous = scan.previous;
-        var ticket = previous == null ? null : previous.ticket;
+        var ticket = previous == null ? null : previous.ticket();
         var answer = ticket == null ? null : ticket.ready();
-        String reason = previous == null ? "cold" : ticket == null ? "not-submitted" : answer == null ? "late"
+        String reason = previous == null ? "cold" : previous.forecast == null ? "not-submitted"
+                : ticket == null ? "yielded" : answer == null ? "late"
                 : answer.failure() != null ? answer.failure() : !request.equals(previous.request) ? "request"
                 : answer.value().winners().isEmpty() ? "unsupported" : null;
         Route winner = null;
@@ -189,7 +192,8 @@ public final class RouteTrials {
                 }
                 if (winner == null) winner = answer.value().forTarget(position);
             }
-            if (reason == null && (winner == null || !previous.terrain.matches(new WalkTerrain((ServerLevel) mob.level(), request.origin, region))))
+            if (reason == null && (winner == null || !new WalkTerrain((ServerLevel) mob.level(), request.origin, region)
+                    .matches(ticket.input().terrain())))
                 reason = "terrain";
         }
         long beforeNative = System.nanoTime();

@@ -48,8 +48,10 @@ final class ForageOrders {
         final Cloud cloud;
         final Order order;
         final int due;
-        Ticket<Input, Order> job;
+        Forecast<Input, Order> forecast;
         boolean declined;
+
+        Ticket<Input, Order> ticket() { return forecast == null ? null : forecast.ticket(); }
 
         Scan(Villager observer, Input input, Cloud cloud, Order order, int due) {
             owner = new WeakReference<>(observer);
@@ -87,18 +89,19 @@ final class ForageOrders {
         return new Priority(area(observer), scan.due, 0, Chronos.distance(observer.level(), observer.blockPosition()), source);
     }
 
-    private Ticket<Input, Order> submit(Scan scan, Priority priority) {
+    private Forecast<Input, Order> submit(Scan scan, Priority priority) {
         Villager observer = scan.owner.get();
         if (observer == null) return null;
-        scan.job = lane.offer(scan.input.observer().lifetime(), scan.due - 1, priority, 1024 + scan.input.candidates().size() * 96,
+        scan.forecast = lane.offerForecast(scan.input.observer().lifetime(), scan.due - 1, priority, 1024 + scan.input.candidates().size() * 96,
                 items.family().behavior(), () -> scan.cloud.forObserver(SensorBinding.point(observer)));
-        scan.declined = scan.job == null;
+        scan.declined = scan.forecast == null;
         if (!scan.declined) prepared++;
-        return scan.job;
+        return scan.forecast;
     }
 
     private void release(Scan scan) {
-        if (scan.job != null) lane.retire(scan.input.observer().lifetime(), scan.job);
+        var ticket = scan.ticket();
+        if (ticket != null) lane.retire(scan.input.observer().lifetime(), ticket);
         points -= scan.input.candidates().size();
     }
 
@@ -143,13 +146,14 @@ final class ForageOrders {
                     : !same ? "stale" : previous.declined ? "budget" : "sync";
             Order order = null;
             Timing timing = null;
+            var job = previous == null ? null : previous.ticket();
             if (same && point.equals(previous.input.observer())) {
                 order = previous.order;
                 reason = "cached";
-            } else if (previous != null && previous.job != null) {
-                var answer = previous.job.ready();
-                reason = miss(previous.job, answer, tick, area(observer), point,
-                        due && previous.job.input().candidates() == input.candidates());
+            } else if (job != null) {
+                var answer = job.ready();
+                reason = miss(job, answer, tick, area(observer), point,
+                        due && job.input().candidates() == input.candidates());
                 if (reason == null) {
                     order = answer.value();
                     timing = answer.timing();
@@ -175,7 +179,7 @@ final class ForageOrders {
                 reason = timing == null ? "matched" : "worker-matched";
             } else {
                 items.binding().apply(view, order);
-                if (timing != null) lane.consume(key, previous.job);
+                if (timing != null) lane.consume(key, job);
             }
             installNanos += System.nanoTime() - start;
             int retained = points - (previous == null ? 0 : previous.input.candidates().size());

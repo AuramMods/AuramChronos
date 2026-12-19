@@ -102,6 +102,7 @@ public final class PredictionLane implements AutoCloseable {
         private final Input input;
         private volatile Answer<Result> answer;
         private volatile boolean retired;
+        private Forecast<Input, Result> forecast;
         private Batch batch;
         private boolean consumed;
         private long cpu;
@@ -203,7 +204,7 @@ public final class PredictionLane implements AutoCloseable {
     private final Limits limits;
     private final Capacity capacity = new Capacity();
     private final Map<Object, Ticket<?, ?>> held = new HashMap<>();
-    private final LinkedHashMap<Object, Forecast<?, ?>> forecasts = new LinkedHashMap<>();
+    private final LinkedHashMap<Object, Ticket<?, ?>> disposable = new LinkedHashMap<>();
     private long forecastYields;
     private final Map<Area, Integer> areas = new HashMap<>();
     private final LinkedHashMap<Area, Wait> waiting = new LinkedHashMap<>();
@@ -261,10 +262,10 @@ public final class PredictionLane implements AutoCloseable {
         final Value value;
         final Priority priority;
         final int arrival, misses;
-        final BiFunction<Value, Priority, Ticket<?, ?>> submit;
+        final BiFunction<Value, Priority, Forecast<?, ?>> submit;
         int round;
 
-        Candidate(Value value, Priority priority, int arrival, int misses, BiFunction<Value, Priority, Ticket<?, ?>> submit) {
+        Candidate(Value value, Priority priority, int arrival, int misses, BiFunction<Value, Priority, Forecast<?, ?>> submit) {
             this.value = value;
             this.priority = priority;
             this.arrival = arrival;
@@ -272,11 +273,11 @@ public final class PredictionLane implements AutoCloseable {
             this.submit = submit;
         }
 
-        Ticket<?, ?> offer() { return submit.apply(value, priority); }
+        Forecast<?, ?> offer() { return submit.apply(value, priority); }
     }
 
     public <Value> void collectDue(Collection<Value> notices, Function<Value, Priority> rank,
-                                   BiFunction<Value, Priority, Ticket<?, ?>> submit) {
+                                   BiFunction<Value, Priority, Forecast<?, ?>> submit) {
         checkOwner();
         if (closed) return;
         for (Value value : notices) {
@@ -327,12 +328,12 @@ public final class PredictionLane implements AutoCloseable {
         }
         for (var job : due) {
             long before = budgetDeclines;
-            var ticket = job.offer();
-            recordTurn(job, ticket != null, budgetDeclines != before);
+            var forecast = job.offer();
+            recordTurn(job, forecast != null, budgetDeclines != before);
             if (trace != null) {
                 Priority priority = job.priority;
                 trace.add(new Admission(job.arrival, priority.area, priority.deadline, job.round, priority.inherited,
-                        Double.isFinite(priority.distance) ? priority.distance : null, ticket == null ? null : ticket.queued,
+                        Double.isFinite(priority.distance) ? priority.distance : null, forecast == null ? null : forecast.ticket.queued,
                         priority.source, job.misses));
             }
         }
@@ -346,28 +347,27 @@ public final class PredictionLane implements AutoCloseable {
 
     public <Input, Result> Forecast<Input, Result> offerForecast(Object key, int tick, Priority priority, int bytes,
             Operations.Behavior<Input, Result> kernel, Supplier<Input> capture) {
-        if (priority.source.purpose != Purpose.SHADOW) throw new IllegalArgumentException("Not a shadow forecast");
         var ticket = offer(key, tick, priority, bytes, kernel, capture);
         if (ticket == null) return null;
-        var forecast = new Forecast<>(ticket);
-        forecasts.put(key, forecast);
-        return forecast;
+        ticket.forecast = new Forecast<>(ticket);
+        if (priority.source.purpose == Purpose.SHADOW) disposable.put(key, ticket);
+        return ticket.forecast;
     }
 
     private void yieldForecast(Area area, int bytes) {
         boolean local = areas.getOrDefault(area, 0) >= limits.areaJobs;
         int needed = bytes - (limits.bytes - capacity.bytes.get());
         if (!local && needed <= 0 && capacity.held.get() < limits.jobs) return;
-        Map.Entry<Object, Forecast<?, ?>> victim = null;
+        Map.Entry<Object, Ticket<?, ?>> victim = null;
         int probes = 0;
-        for (var entry : forecasts.entrySet()) {
+        for (var entry : disposable.entrySet()) {
             if (++probes > FORECAST_PROBES) break;
-            var ticket = entry.getValue().ticket;
+            var ticket = entry.getValue();
             if (ticket.bytes < needed || local && !area.equals(ticket.priority.area) || ticket.consumed
                     || ticket.shares.get() != 1 || ticket.answer == null) continue;
-            if (victim == null || ticket.compareTo(victim.getValue().ticket) > 0) victim = entry;
+            if (victim == null || ticket.compareTo(victim.getValue()) > 0) victim = entry;
         }
-        if (victim != null && retire(victim.getKey(), victim.getValue().ticket)) forecastYields++;
+        if (victim != null && retire(victim.getKey(), victim.getValue())) forecastYields++;
     }
 
     public <Input, Result> Ticket<Input, Result> offer(Object key, int tick, Priority priority, int bytes,
@@ -385,7 +385,7 @@ public final class PredictionLane implements AutoCloseable {
             return decline("copy-budget");
         }
         if (bytes < 1 || bytes > limits.bytes) return decline("bytes");
-        if (!forecasts.isEmpty() && priority.deadline == tick && priority.source.purpose == Purpose.LIVE) {
+        if (!disposable.isEmpty() && priority.deadline == tick && priority.source.purpose == Purpose.LIVE) {
             yieldForecast(priority.area, bytes);
         }
         if (capacity.held.get() >= limits.jobs) {
@@ -507,9 +507,9 @@ public final class PredictionLane implements AutoCloseable {
     }
 
     private void releaseOwner(Object key, Ticket<?, ?> ticket) {
-        if (!forecasts.isEmpty()) {
-            var forecast = forecasts.remove(key);
-            if (forecast != null) forecast.clear();
+        if (ticket.forecast != null) {
+            if (ticket.priority.source.purpose == Purpose.SHADOW) disposable.remove(key);
+            ticket.forecast.clear();
         }
         saturated = false;
         crowded.remove(ticket.priority.area);
@@ -550,7 +550,7 @@ public final class PredictionLane implements AutoCloseable {
                 totalCopied, highWater, submitted, expired, cancelled, Map.copyOf(declined),
                 capacity.completed.sum(), capacity.queue.sum(), capacity.elapsed.sum(),
                 capacity.metered ? capacity.cpu.sum() : null, capacity.metered ? capacity.cpu.sum() - capacity.used.sum() : null,
-                arbitrationNanos, forecasts.size(), forecasts.values().stream().mapToInt(value -> value.ticket.bytes).sum(), forecastYields);
+                arbitrationNanos, disposable.size(), disposable.values().stream().mapToInt(ticket -> ticket.bytes).sum(), forecastYields);
     }
 
     @Override public void close() {

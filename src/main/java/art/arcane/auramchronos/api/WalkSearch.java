@@ -24,17 +24,21 @@ public final class WalkSearch implements Operations.Kernel<WalkSearch.Input, Wal
         private final int width, depth;
         private final Point corner;
         private final byte[] columns;
+        private final long[] sources;
 
-        public Terrain(Point corner, int width, int depth, byte[] columns) {
+        public Terrain(Point corner, int width, int depth, byte[] columns, long[] sources) {
             if (width < 3 || depth < 3 || width > 64 || depth > 64 || columns.length != width * depth)
                 throw new IllegalArgumentException("Invalid walk grid");
             this.corner = corner;
             this.width = width;
             this.depth = depth;
             this.columns = columns.clone();
+            this.sources = sources.clone();
         }
 
-        public boolean sameColumns(byte[] other) { return Arrays.equals(columns, other); }
+        public boolean matches(Point corner, byte[] columns, long[] sources) {
+            return this.corner.equals(corner) && Arrays.equals(this.sources, sources) && Arrays.equals(this.columns, columns);
+        }
     }
 
     public record Input(Terrain terrain, Point origin, List<Point> targets, float range, int tolerance, int limit) {

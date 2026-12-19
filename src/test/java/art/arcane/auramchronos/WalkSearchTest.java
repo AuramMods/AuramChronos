@@ -37,10 +37,16 @@ public class WalkSearchTest {
         byte[] cells = room(7, 7);
         Point origin = new Point(0, 0, 0), corner = new Point(-3, 0, -3);
         var goals = List.of(new Point(2, 9, 0), new Point(-2, 9, 0));
-        var terrain = new Terrain(corner, 7, 7, cells);
+        long[] lifetimes = {10, 20, 30};
+        var terrain = new Terrain(corner, 7, 7, cells, lifetimes);
         var input = new Input(terrain, origin, goals, 48, 1, 768);
+        assertTrue(terrain.matches(corner, cells, lifetimes));
+        assertFalse(terrain.matches(origin, cells, lifetimes));
+        lifetimes[2]++;
+        assertFalse(terrain.matches(corner, cells, lifetimes));
+        lifetimes[2]--;
         cells[8] = UNKNOWN;
-        assertFalse(terrain.sameColumns(cells));
+        assertFalse(terrain.matches(corner, cells, lifetimes));
         Result result = SEARCH.compute(input);
         assertEquals(25, result.visited());
         assertEquals(2, result.winners().size());
@@ -50,9 +56,9 @@ public class WalkSearchTest {
             assertEquals(origin, route.nodes().get(0).point());
             assertEquals(3, route.nodes().size());
         }
-        assertTrue(SEARCH.compute(new Input(new Terrain(corner, 7, 7, cells), origin, goals, 48, 1, 768)).winners().isEmpty());
+        assertTrue(SEARCH.compute(new Input(new Terrain(corner, 7, 7, cells, lifetimes), origin, goals, 48, 1, 768)).winners().isEmpty());
         Arrays.fill(cells, FLOOR);
-        assertTrue(SEARCH.compute(new Input(new Terrain(corner, 7, 7, cells), origin, goals, 48, 1, 768)).winners().isEmpty());
+        assertTrue(SEARCH.compute(new Input(new Terrain(corner, 7, 7, cells, lifetimes), origin, goals, 48, 1, 768)).winners().isEmpty());
         assertTrue(SEARCH.compute(new Input(terrain, origin, List.of(new Point(0, 2, 0)), 48, 1, 768)).winners().isEmpty());
     }
 
@@ -78,7 +84,7 @@ public class WalkSearchTest {
             float range = trial % 4 == 0 ? 4 : 48;
             var goals = List.of(new Point(-2, height + 7, -2), new Point(3 - width, height - 6, -3),
                     new Point(-width / 2, height + 8, 3 - depth));
-            var terrain = new Terrain(new Point(-width, height, -depth), width, depth, cells);
+            var terrain = new Terrain(new Point(-width, height, -depth), width, depth, cells, new long[0]);
             var origin = new Point(center % width - width, height, center / width - depth);
             var result = SEARCH.compute(new Input(terrain, origin, goals, range, 1, limit));
             var evaluator = new WalkNodeEvaluator() {

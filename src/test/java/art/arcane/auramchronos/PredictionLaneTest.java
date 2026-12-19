@@ -22,12 +22,12 @@ public class PredictionLaneTest {
         lane.collectDue(chunks, chunk -> new Priority(area(chunk).area(), tick + 1, 0, chunk, LIVE),
                 (chunk, priority) -> {
                     int key = admitted.size();
-                    var ticket = lane.offer(key, tick, priority, 1, value -> value, () -> {
+                    var forecast = lane.offerForecast(key, tick, priority, 1, value -> value, () -> {
                         copies.add(chunk);
                         return chunk;
                     });
-                    if (ticket != null) admitted.add(ticket);
-                    return ticket;
+                    if (forecast != null) admitted.add(forecast.ticket());
+                    return forecast;
                 });
         lane.dispatch();
         for (int index = 0; index < admitted.size(); index++) assertTrue(lane.retire(index, admitted.get(index)));
@@ -83,7 +83,7 @@ public class PredictionLaneTest {
             var other = new Area("elsewhere", 200, 0);
             lane.collectDue(List.of(new Priority(far, 24, 0, 1, SHADOW), new Priority(other, 24, 0, 2, LIVE),
                             new Priority(far, 24, 0, 200, LIVE), new Priority(area(2).area(), 24, 1, 999, LIVE)),
-                    priority -> priority, (key, priority) -> lane.offer(key, 23, priority, 1, value -> value, () -> 1));
+                    priority -> priority, (key, priority) -> lane.offerForecast(key, 23, priority, 1, value -> value, () -> 1));
             lane.dispatch();
             var group = lane.admissions().groups().get(3);
             assertEquals(List.of(3, 2, 1, 0), group.stream().map(Admission::arrival).toList());
@@ -98,7 +98,7 @@ public class PredictionLaneTest {
             for (int tick = 1; tick <= 3; tick++) {
                 var denied = new Priority(area(200).area(), tick + 1, 0, 200, LIVE);
                 lane.collectDue(List.of(denied), priority -> priority, (key, priority) ->
-                        lane.offer(key, priority.deadline() - 1, priority, 1, value -> value, () -> { throw new IllegalStateException(); }));
+                        lane.offerForecast(key, priority.deadline() - 1, priority, 1, value -> value, () -> { throw new IllegalStateException(); }));
                 lane.dispatch();
             }
             assertEquals(List.of(2), contest(lane, 4, List.of(200, 2)));
@@ -108,6 +108,34 @@ public class PredictionLaneTest {
     }
 
     private static Priority shadow(int chunk) { return new Priority(area(chunk).area(), 21, 0, chunk, SHADOW); }
+
+    @Test public void liveForecastSurvivesPressureButFinishedComparisonsYieldAcrossSites() {
+        var sensor = new Priority(area(100).area(), 21, 0, 100, LIVE);
+        var route = new Priority(area(5).area(), 21, 0, 5, new Source("ROUTES", Purpose.SHADOW));
+        var comparison = new Priority(area(2).area(), 21, 0, 2, new Source("FORAGE", Purpose.SHADOW));
+        var handles = new java.util.HashMap<Priority, Forecast<Integer, Integer>>();
+        try (var lane = new PredictionLane(new Limits(0, 3, 300, 8, 3, Long.MAX_VALUE), 8)) {
+            lane.collectDue(List.of(route, sensor, comparison), priority -> priority, (key, priority) -> {
+                var forecast = lane.offerForecast(key, 20, priority, 100, value -> value, () -> 7);
+                handles.put(key, forecast);
+                return forecast;
+            });
+            lane.dispatch();
+            assertEquals(2, lane.status().forecastHeld());
+            assertEquals(200, lane.status().forecastBytes());
+            assertNotNull(lane.offer(1, 21, area(7), 100, value -> value, () -> 1));
+            assertNull(handles.get(route).ticket());
+            assertNotNull(handles.get(comparison).ticket());
+            assertNotNull(lane.offer(2, 21, area(8), 100, value -> value, () -> 2));
+            assertNull(handles.get(comparison).ticket());
+            assertNull(lane.offer(3, 21, area(9), 100, value -> value, () -> 3));
+            assertTrue(lane.consume(sensor, handles.get(sensor).ticket()));
+            assertEquals(2, lane.status().forecastYields());
+            assertEquals(0, lane.status().forecastHeld());
+            assertEquals(300, lane.status().bytes());
+        }
+        assertNull(handles.get(sensor).ticket());
+    }
 
     @Test public void onlyImmediateLiveDemandCanTakeACompletedForecastSlot() {
         try (var lane = new PredictionLane(new Limits(0, 2, 400, 5, 2, Long.MAX_VALUE))) {
@@ -204,9 +232,9 @@ public class PredictionLaneTest {
         try (var lane = new PredictionLane(new Limits(0, 1, 100, 5, 1, Long.MAX_VALUE), 8)) {
             var spent = lane.offer(0, 19, new Priority(area(1).area(), 20, 0, 1, SHADOW), 100, value -> value, () -> 0);
             lane.collectDue(List.of("forecast"), name -> new Priority(area(1).area(), 21, 2, 1, SHADOW),
-                    (name, priority) -> lane.offer(name, 20, priority, 100, value -> value, () -> copies.add(name)));
+                    (name, priority) -> lane.offerForecast(name, 20, priority, 100, value -> value, () -> copies.add(name)));
             lane.collectDue(List.of(2, 3), chunk -> area(chunk),
-                    (chunk, priority) -> lane.offer(chunk, 20, priority, 100, value -> value, () -> copies.add("live" + chunk)));
+                    (chunk, priority) -> lane.offerForecast(chunk, 20, priority, 100, value -> value, () -> copies.add("live" + chunk)));
             assertTrue(copies.isEmpty());
             assertTrue(lane.retire(0, spent));
             lane.dispatch();
@@ -239,9 +267,9 @@ public class PredictionLaneTest {
             lane.collectDue(List.of("shadow", "near"), name -> name.equals("shadow")
                             ? new Priority(area(4).area(), 21, 0, 0, SHADOW)
                             : new Priority(area(2).area(), 21, 0, 1, other),
-                    (name, priority) -> lane.offer(name, 20, priority, 10, second, () -> name));
+                    (name, priority) -> lane.offerForecast(name, 20, priority, 10, second, () -> name));
             lane.collectDue(List.of(1, 2, 3), number -> area(2),
-                    (number, priority) -> lane.offer(number, 20, priority, 10, first, () -> number));
+                    (number, priority) -> lane.offerForecast(number, 20, priority, 10, first, () -> number));
             lane.dispatch();
             assertTrue(done.await(5, TimeUnit.SECONDS));
             assertEquals(List.of("near", "first1", "first2", "first3", "shadow"), order);
@@ -260,7 +288,7 @@ public class PredictionLaneTest {
             assertTrue(started.await(3, TimeUnit.SECONDS));
             assertTrue(lane.retire(1, running));
             lane.collectDue(List.of(2), PredictionLaneTest::area, (chunk, priority) ->
-                    lane.offer(chunk, 20, priority, 10, value -> value, () -> { throw new AssertionError(); }));
+                    lane.offerForecast(chunk, 20, priority, 10, value -> value, () -> { throw new AssertionError(); }));
             lane.dispatch();
             assertEquals(Long.valueOf(1), lane.status().declined().get("jobs"));
             assertEquals(100, lane.status().bytes());
@@ -292,7 +320,7 @@ public class PredictionLaneTest {
                 case 4 -> new Priority(other, 12, 1, 140);
                 case 5 -> new Priority(nearby, 11, 0, 22);
                 default -> null;
-            }, (index, priority) -> lane.offer(index, 10, priority, 10, value -> value, () -> {
+            }, (index, priority) -> lane.offerForecast(index, 10, priority, 10, value -> value, () -> {
                 copies.add(index);
                 return index;
             }));
@@ -313,7 +341,7 @@ public class PredictionLaneTest {
             assertNotNull(lane.offer(0, 10, new Priority(busy, 11, 0, 0), 1, value -> value, () -> 0));
             var calls = new ArrayList<Integer>();
             lane.collectDue(List.of(1, 2, 3), index -> new Priority(index == 1 ? busy : quiet, 11, index == 3 ? 1 : 0, index),
-                    (index, priority) -> lane.offer(index, 10, priority, 1, value -> value, () -> {
+                    (index, priority) -> lane.offerForecast(index, 10, priority, 1, value -> value, () -> {
                         calls.add(index);
                         if (index == 3) throw new IllegalStateException();
                         return index;

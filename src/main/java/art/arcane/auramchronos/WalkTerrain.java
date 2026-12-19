@@ -76,9 +76,7 @@ final class WalkTerrain {
         return state == Blocks.SMOOTH_STONE.defaultBlockState() || state == Blocks.STONE.defaultBlockState();
     }
 
-    Terrain copy() { return new Terrain(corner, WIDTH, WIDTH, columns); }
+    Terrain copy() { return new Terrain(corner, WIDTH, WIDTH, columns, sources); }
 
-    boolean matches(WalkTerrain other) {
-        return corner.equals(other.corner) && Arrays.equals(sources, other.sources) && Arrays.equals(columns, other.columns);
-    }
+    boolean matches(Terrain snapshot) { return snapshot.matches(corner, columns, sources); }
 }

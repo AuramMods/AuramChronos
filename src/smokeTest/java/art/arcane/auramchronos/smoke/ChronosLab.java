@@ -734,6 +734,7 @@ public final class ChronosLab {
             if (site.equals("forage") && Boolean.getBoolean("lab.indexed")) commands(server, "apply ground", "apply poi");
             if (site.equals("forage") || site.equals("explorer")) {
                 if (Boolean.getBoolean("lab.forecasts")) commands(server, "shadow furnace", "shadow smoker");
+                if (Boolean.getBoolean("lab.routeForecasts")) commands(server, "apply ground", "apply poi", "shadow routes");
                 if (System.getProperty("lab.jobs") != null) commands(server, "jobs " + Integer.getInteger("lab.jobs"));
             }
             commands(server, "workers " + workers, "capture " + capture);
