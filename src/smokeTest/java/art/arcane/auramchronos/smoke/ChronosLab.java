@@ -55,8 +55,10 @@ public final class ChronosLab {
         return lab != null && lab.step >= lab.warmup && lab.phase < lab.modes.length && !lab.modes[lab.phase].equals("off");
     }
     public static HeldMapProbe heldMap() { return lab == null ? null : lab.heldMap; }
-    record Visit(int phase, String mode, int elapsed, BlockPos furnace) {}
+    record Visit(int phase, String mode, int elapsed, BlockPos address) {}
     static volatile Visit visit;
+    private final BoxMenuReplay boxMenu = BoxMenuReplay.ENABLED ? new BoxMenuReplay() : null;
+    static BoxMenuReplay boxMenu() { return lab == null ? null : lab.boxMenu; }
     private final int areas = Integer.getInteger("lab.areas", 3);
     private final int drops = Integer.getInteger("lab.drops", 160);
     private final int machines = Integer.getInteger("lab.machines", 16);
@@ -516,7 +518,8 @@ public final class ChronosLab {
         if (groundRoutes != null && step >= -GroundRoutes.STEPS && step < 0) groundRoutes.tick(world, bases.get(0).pos, step + GroundRoutes.STEPS);
         if ((!villages.isEmpty() || workshop != null) && !server.isDedicatedServer() && step == -5) {
             var player = participant(server);
-            BlockPos stand = bases.get(0).pos.offset((bases.get(areas - 1).pos.getX() - bases.get(0).pos.getX()) / 2, 18, 0);
+            int offset = boxMenu == null ? (bases.get(areas - 1).pos.getX() - bases.get(0).pos.getX()) / 2 : 6;
+            BlockPos stand = bases.get(0).pos.offset(offset, 18, 0);
             world.setBlockAndUpdate(stand.below(), Blocks.STONE.defaultBlockState());
             if (Boolean.getBoolean("lab.stationary")) {
                 observationStand = stand;
@@ -525,7 +528,9 @@ public final class ChronosLab {
                     world.setBlockAndUpdate(pos.immutable(), (inside ? Blocks.AIR : Blocks.GLASS).defaultBlockState());
                 }
             }
+            if (boxMenu != null) boxMenu.install(world, stand.east());
             player.teleportTo(world, stand.getX() + .5, stand.getY(), stand.getZ() + .5, 0, 0);
+            if (boxMenu != null) player.setGameMode(net.minecraft.world.level.GameType.CREATIVE);
         }
         if (Boolean.getBoolean("lab.controls") && step == -18) {
             var source = server.createCommandSourceStack();
@@ -624,6 +629,7 @@ public final class ChronosLab {
             if (step >= warmup) previews.add(preview);
         }
         if (!server.isDedicatedServer() && Boolean.getBoolean("lab.interact")) travel(server);
+        if (boxMenu != null && step >= warmup) boxMenu.change(server.getPlayerList().getPlayers().get(0), phase, modes[phase], step - warmup);
         if (heldMap != null && step == warmup) heldMap.equip(phase, participant(server), threads);
         sensorNanos = sensorCpu = 0;
         for (var base : bases) exercise(world, base);
@@ -775,6 +781,7 @@ public final class ChronosLab {
             stages = null;
             if (Boolean.getBoolean("lab.parity")) for (var base : bases) observe(server.overworld(), base);
             if (workshop != null) workshop.observe(step - warmup);
+            if (boxMenu != null) boxMenu.observe(server.overworld(), server.getPlayerList().getPlayers().get(0), step - warmup);
             if (cadence != null) cadence.observe(server.overworld(), step - warmup);
             if (range != null) range.observe(server.overworld(), step - warmup);
             if (heldMap != null) heldMap.observe(step - warmup);
@@ -787,6 +794,7 @@ public final class ChronosLab {
             reload = null;
         }
         String prefix = phase + "-" + modes[phase];
+        if (boxMenu != null) Files.writeString(Path.of(prefix + "-box.json"), new Gson().toJson(boxMenu.samples));
         if (range != null) Files.writeString(Path.of(prefix + "-range.json"), new Gson().toJson(range.samples));
         if (cadence != null) {
             Files.writeString(Path.of(prefix + "-cadence.json"), new Gson().toJson(cadence.samples));

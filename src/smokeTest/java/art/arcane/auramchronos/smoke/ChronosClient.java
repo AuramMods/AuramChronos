@@ -44,7 +44,7 @@ public final class ChronosClient {
     public static void tick(TickEvent.ClientTickEvent event) {
         if (event.phase != TickEvent.Phase.END || !"chronos".equals(System.getProperty("auram.smoke"))) return;
         Minecraft client = Minecraft.getInstance();
-        if (Boolean.getBoolean("lab.interact")) ChronosInteraction.tick(client);
+        if (Boolean.getBoolean("lab.interact") || BoxMenuReplay.ENABLED) ChronosInteraction.tick(client);
         if (Files.exists(Path.of("chronos-pass.txt"))) {
             client.stop();
             return;

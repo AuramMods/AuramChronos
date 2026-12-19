@@ -5,6 +5,9 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.core.Direction;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.inventory.AbstractFurnaceMenu;
+import net.minecraft.world.inventory.ClickType;
+import net.minecraft.world.inventory.ShulkerBoxMenu;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.BlockHitResult;
@@ -30,7 +33,18 @@ final class ChronosInteraction {
     }
 
     static void tick(Minecraft client) {
-        if (sent != 0 && client.player != null && client.player.containerMenu instanceof AbstractFurnaceMenu) {
+        if (BoxMenuReplay.ENABLED && client.player != null && client.player.containerMenu instanceof ShulkerBoxMenu menu) {
+            if (sent != 0) {
+                var stack = menu.getSlot(0).getItem();
+                if (stack.is(Items.CARROT) && stack.getCount() == (last.elapsed() == 40 ? 3 : 5)) {
+                    record("opened");
+                }
+            } else if (last != null && last == BoxMenuReplay.collect) {
+                System.out.println("Chronos quick move " + last);
+                client.gameMode.handleInventoryMouseClick(menu.containerId, 0, 0, ClickType.QUICK_MOVE, client.player);
+                client.player.closeContainer();
+            }
+        } else if (!BoxMenuReplay.ENABLED && sent != 0 && client.player != null && client.player.containerMenu instanceof AbstractFurnaceMenu) {
             record("opened");
             client.player.closeContainer();
         }
@@ -38,9 +52,10 @@ final class ChronosInteraction {
         if (request != last) {
             if (sent != 0) record("timeout");
             last = request;
-            var address = request.furnace();
+            var address = request.address();
+            var target = BoxMenuReplay.ENABLED ? Blocks.SHULKER_BOX : Blocks.FURNACE;
             if (client.player == null || client.gameMode == null || client.level == null || client.level.dimension() != Level.OVERWORLD
-                    || !client.level.getBlockState(address).is(Blocks.FURNACE) || !address.closerToCenterThan(client.player.position(), 4)) {
+                    || !client.level.getBlockState(address).is(target) || !address.closerToCenterThan(client.player.position(), 4)) {
                 record("not-ready");
             } else {
                 var hit = new BlockHitResult(Vec3.atCenterOf(address), Direction.UP, address, false);
