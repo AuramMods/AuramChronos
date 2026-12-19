@@ -191,6 +191,7 @@ public final class Chronos {
     private final EnumMap<Site, Stats> stats = new EnumMap<>(Site.class);
     private final EnumMap<Site, Mode> modes = new EnumMap<>(Site.class);
     private final ArrayList<Span> spans = new ArrayList<>();
+    private final ArrayList<TickOrder.Park> parks = new ArrayList<>();
     private final int limit;
     private long dropped;
     private int lifetime;
@@ -335,6 +336,12 @@ public final class Chronos {
     public boolean recording() { return spans.size() < limit; }
     boolean capturing() { return limit > 0; }
 
+    void recordPark(Level level, BlockPos pos, Object machine, TickOrder.Wake wake, long start, String operation, String state) {
+        long end = System.nanoTime();
+        if (recording()) parks.add(wake.trace(spans.size()));
+        record(level, pos, machine, Site.SLEEP, start, end, 1, operation, state, "parked");
+    }
+
     public void record(Level level, BlockPos pos, Object key, Site site, long start, long end,
                        int size, String input, String output, String reason) {
         record(level, pos, key, site, start, end, size, input, output, reason, null);
@@ -395,6 +402,7 @@ public final class Chronos {
         if (mode(Site.SLEEP) != Mode.OFF) {
             result.put("sleep", sleepTotals());
             result.put("sleepSites", sleepSites());
+            if (capturing()) result.put("sleepActivity", parks.stream().map(TickOrder.Park::snapshot).toList());
         }
         return result;
     }

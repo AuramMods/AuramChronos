@@ -143,6 +143,65 @@ public class TickOrderTest {
         assertEquals(2L, (long) counts.snapshot().get("writes"));
     }
 
+    @Test public void activityCountsOnlyCrossedSlotsAndSeparatesSuccessiveParks() {
+        prepare();
+        var first = wake.trace(11);
+        var cursor = pass();
+        assertEquals("before", cursor.next());
+        wake.inputChanged();
+        assertTrue(list.park(cursor.next(), counts, wake));
+        var second = wake.trace(14);
+        assertEquals(List.of("after"), drain(cursor));
+        cursor = pass();
+        assertEquals("before", cursor.next());
+        cursor.remove();
+        assertTrue(cursor.hasNext());
+        assertTrue(cursor.hasNext());
+        assertEquals("after", cursor.next());
+        var exported = second.snapshot();
+        assertEquals(List.of("after"), drain(pass()));
+        wake.wake(false);
+        wake.inputChanged();
+        assertEquals(new TickOrder.Activity(11, 0, 0, TickOrder.End.INPUT), first.snapshot());
+        assertEquals(new TickOrder.Activity(14, 1, 0, TickOrder.End.PARKED), exported);
+        assertEquals(new TickOrder.Activity(14, 2, 0, TickOrder.End.LIFECYCLE), second.snapshot());
+    }
+
+    @Test public void clockVisitsRequireNextAndResetEndsBothKindsOfPark() {
+        var clock = TickOrder.Wake.onClock();
+        list.addAll(List.of("fire", "sensor"));
+        var cursor = pass();
+        assertTrue(list.park(cursor.next(), counts, wake));
+        var fire = wake.trace(4);
+        assertTrue(list.park(cursor.next(), counts, clock));
+        var sensor = clock.trace(5);
+        assertFalse(pass().hasNext());
+        cursor = list.pass(counts, () -> true, () -> false);
+        assertTrue(cursor.hasNext());
+        assertTrue(cursor.hasNext());
+        assertEquals(0, sensor.snapshot().clockVisits());
+        assertEquals("sensor", cursor.next());
+        list.set(1, "replacement");
+        clock.inputChanged();
+        assertEquals(list, drain(pass()));
+        assertEquals(new TickOrder.Activity(4, 2, 0, TickOrder.End.RESET), fire.snapshot());
+        assertEquals(new TickOrder.Activity(5, 1, 1, TickOrder.End.RESET), sensor.snapshot());
+        assertEquals(1L, counts.snapshot().get("resets").longValue());
+    }
+
+    @Test public void skipDetailStopsAtBudgetWithoutCappingTotalsOrWakeEvents() {
+        for (int index = 0; index < 1025; index++) list.add("fire");
+        var cursor = pass();
+        assertTrue(list.park(cursor.next(), counts, wake));
+        var first = wake.trace(0);
+        while (cursor.hasNext()) assertTrue(list.park(cursor.next(), counts, new TickOrder.Wake()));
+        for (int turn = 0; turn < 1100; turn++) assertFalse(pass().hasNext());
+        wake.inputChanged();
+        int covered = (TickOrder.Counts.DETAIL_LIMIT + 1024) / 1025;
+        assertEquals(new TickOrder.Activity(0, covered, 0, TickOrder.End.INPUT), first.snapshot());
+        assertEquals(1100L * 1025, counts.snapshot().get("skipped").longValue());
+    }
+
     @Test public void independentlyWokenNeighborsDoNotShareTickets() {
         var lid = new TickOrder.Wake();
         list.addAll(List.of("fire", "box", "live"));

@@ -154,7 +154,7 @@ public final class MachineDispatch {
                 && ((Order) world).auramchronos$order() instanceof TickOrder<?> order) {
             var wake = ticket(machine);
             if (wake != null && order.park(wrapper, runtime.sleepCounts, wake) && start != 0)
-                runtime.record(world, pos, machine, Site.SLEEP, start, System.nanoTime(), 1, operation, "QUIET", "parked");
+                runtime.recordPark(world, pos, machine, wake, start, operation, "QUIET");
         }
         if (start != 0) runtime.record(world, pos, machine, Site.DISPATCH, start, System.nanoTime(), 1,
                 operation, "QUIET", apply ? "dispatch-skipped" : "would-skip");
@@ -174,8 +174,7 @@ public final class MachineDispatch {
                 || !(((Order) world).auramchronos$order() instanceof TickOrder<?> order)) return false;
         var wake = ticket(detector);
         if (wake == null || !order.park(wrapper, runtime.sleepCounts, wake)) return false;
-        if (start != 0) runtime.record(world, pos, detector, Site.SLEEP, start, System.nanoTime(), 1,
-                "cadence", "GAME_TIME_AT_CALL", "parked");
+        if (start != 0) runtime.recordPark(world, pos, detector, wake, start, "cadence", "GAME_TIME_AT_CALL");
         return true;
     }
 }

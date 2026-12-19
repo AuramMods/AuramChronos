@@ -29,8 +29,23 @@ public final class TickOrder<Entry> extends ArrayList<Entry> {
 
     record Range<Entry>(Function<Entry, Object> chunk, BooleanSupplier permitted, boolean apply, RangeCounts counts) {}
 
+    enum End { PARKED, INPUT, LIFECYCLE, RESET }
+    record Activity(int span, int skipped, long clockVisits, End end) {}
+
+    static final class Park {
+        private final int span;
+        private int skipped;
+        private long clockVisits;
+        private End end = End.PARKED;
+
+        Park(int span) { this.span = span; }
+        Activity snapshot() { return new Activity(span, skipped, clockVisits, end); }
+    }
+
     static final class Counts {
+        static final int DETAIL_LIMIT = 1 << 20;
         private long parked, clockParks, skipped, writes, lifecycle, resets, shifted;
+        private boolean tracing;
 
         Map<String, Long> snapshot() {
             return Map.of("parked", parked, "skipped", skipped, "writes", writes, "lifecycle", lifecycle,
@@ -65,7 +80,15 @@ public final class TickOrder<Entry> extends ArrayList<Entry> {
 
         int nextAwake(int slot, BooleanSupplier clockQuiet) {
             BitSet skipped = eventOnly == null || clockQuiet.getAsBoolean() ? asleep : eventOnly;
-            return skipped.nextClearBit(slot);
+            int next = skipped.nextClearBit(slot);
+            if (counts.tracing && counts.skipped < Counts.DETAIL_LIMIT) {
+                int length = (int) Math.min(next - slot, Counts.DETAIL_LIMIT - counts.skipped);
+                for (int index = slot; index < slot + length; index++) {
+                    Park park = tickets[index].park;
+                    if (park != null) park.skipped++;
+                }
+            }
+            return next;
         }
 
         void remove(int index) {
@@ -106,6 +129,10 @@ public final class TickOrder<Entry> extends ArrayList<Entry> {
         void reset() {
             if (!asleep.isEmpty()) {
                 counts.resets++;
+                if (counts.tracing) {
+                    for (int slot = asleep.nextSetBit(0); slot >= 0; slot = asleep.nextSetBit(slot + 1))
+                        tickets[slot].finish(End.RESET);
+                }
                 asleep.clear();
             }
             removed.clear();
@@ -118,6 +145,7 @@ public final class TickOrder<Entry> extends ArrayList<Entry> {
     public static final class Wake {
         private final boolean clocked;
         private Mask mask;
+        private Park park;
         private int index;
 
         public Wake() { this(false); }
@@ -125,6 +153,17 @@ public final class TickOrder<Entry> extends ArrayList<Entry> {
         public static Wake onClock() { return new Wake(true); }
 
         public void inputChanged() { wake(true); }
+
+        Park trace(int span) {
+            mask.counts.tracing = true;
+            park = new Park(span);
+            return park;
+        }
+
+        private void finish(End end) {
+            if (park != null) park.end = end;
+            park = null;
+        }
 
         void wake(boolean write) {
             if (mask == null) return;
@@ -134,6 +173,7 @@ public final class TickOrder<Entry> extends ArrayList<Entry> {
                 if (mask.eventOnly != null) mask.eventOnly.clear(index);
                 if (write) mask.counts.writes++;
                 else mask.counts.lifecycle++;
+                finish(write ? End.INPUT : End.LIFECYCLE);
             }
             mask = null;
         }
@@ -211,6 +251,10 @@ public final class TickOrder<Entry> extends ArrayList<Entry> {
                 if (expected != modCount) throw new ConcurrentModificationException();
                 if (!hasNext()) throw new NoSuchElementException();
                 current = last = next++;
+                if (counts != null && counts.tracing && mask.asleep.get(last + mask.offset)) {
+                    Park park = mask.tickets[last + mask.offset].park;
+                    if (park != null) park.clockVisits++;
+                }
                 return get(last);
             }
 
