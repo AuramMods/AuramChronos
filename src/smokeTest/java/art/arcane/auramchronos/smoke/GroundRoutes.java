@@ -44,7 +44,8 @@ final class GroundRoutes {
                 ChronosLab.commands(server, mode.endsWith("shadow") ? "shadow ground" : "apply ground",
                         mode.endsWith("workers") || mode.equals("shadow") ? "workers 4" : "workers 0", "capture 16384");
                 if (mode.startsWith("burst")) ChronosLab.commands(server, "ground-burst true");
-                if (mode.equals("memo")) ChronosLab.commands(server, "ground-memo true");
+                if (mode.equals("memo") || mode.equals("workers") || mode.equals("shadow"))
+                    ChronosLab.commands(server, "ground-memo true");
             }
             probe(world, center.west(6)).getNavigation().createPath(Set.of(center.east(6)), 0);
             return;

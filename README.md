@@ -19,6 +19,14 @@ sites. Workers compute from immutable inputs. The server thread validates each
 ready answer at the native call site and runs the synchronous path on a miss.
 No worker ticks a world or commits an inventory change.
 
+In source builds, `/chronos apply ground` scans only the neighbors it needs
+on the server thread, even with workers available to other sites. The 1.0.0
+release instead switches to whole terrain tables when you enable workers.
+To reproduce that experiment, use `/chronos ground-memo true`. To stage only
+busy tiles, start a fresh session with `/chronos off`, then `apply ground`,
+`workers 1` and `ground-burst true`. Both experiments can hold shared slots
+between searches. Leave them off when testing other worker jobs.
+
 The source-only [idle body replay](https://github.com/AuramMods/Auram/blob/main/docs/CHRONOS_LAB.md#idle-body-replay)
 tests `/chronos apply campfire` and `/chronos apply standby`. Each guard reads
 the current state at every normal visit. It can omit an empty cooking loop,

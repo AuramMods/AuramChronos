@@ -20,6 +20,15 @@ public class GroundProductsTest {
 
     private static GroundHazards.Patch patch() { return new GroundHazards.Patch(address -> GroundHazards.AIR); }
 
+    @Test public void poolSizeAloneNeverReservesTerrainTickets() {
+        for (int workers : new int[]{0, 1, 2, 4}) {
+            assertFalse(Chronos.groundTables(false, false, workers, Chronos.Mode.OFF));
+            assertTrue(Chronos.groundTables(true, false, workers, Chronos.Mode.OFF));
+            assertEquals(workers > 0, Chronos.groundTables(false, true, workers, Chronos.Mode.OFF));
+            assertFalse(Chronos.groundTables(false, true, workers, Chronos.Mode.SHADOW));
+        }
+    }
+
     @Test(timeout = 5000) public void demandDispatchDoesNotStartOtherSites() {
         try (var lane = new PredictionLane(Limits.defaults(1))) {
             var cache = new GroundProducts(lane, new GroundHazards(), 0);

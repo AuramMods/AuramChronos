@@ -235,8 +235,12 @@ public final class Chronos {
 
     Mode groundMode() { return modes.get(Site.GROUND); }
 
+    static boolean groundTables(boolean memo, boolean burst, int workers, Mode routes) {
+        return memo || burst && workers > 0 && routes != Mode.SHADOW;
+    }
+
     GroundEngine ground() {
-        if (ground == null) ground = new GroundEngine(this, catalog, lane, limit, (workers == 0 || mode(Site.ROUTES) == Mode.SHADOW) && !memo,
+        if (ground == null) ground = new GroundEngine(this, catalog, lane, limit, !groundTables(memo, burst, workers, mode(Site.ROUTES)),
                 groundMode() == Mode.SHADOW, burst);
         return ground;
     }
