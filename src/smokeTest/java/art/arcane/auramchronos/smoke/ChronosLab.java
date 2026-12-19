@@ -90,6 +90,8 @@ public final class ChronosLab {
     private final RangeReplay range = RangeReplay.create(modes.length);
     private final PulseReplay pulses = PulseReplay.create();
     public static PulseReplay pulses() { return lab == null ? null : lab.pulses; }
+    private final FlowReplay flow = FlowReplay.create(warmup, ticks);
+    public static FlowReplay flow() { return lab == null ? null : lab.flow; }
     public static RangeReplay range() { return lab == null ? null : lab.range; }
 
     static void detectorVisit(net.minecraft.world.level.block.entity.BlockEntity machine) {
@@ -516,6 +518,8 @@ public final class ChronosLab {
         if (step == -20 && range != null) range.load(world);
         if (step == -20 && pulses != null) pulses.load(world);
         if (step == -5 && pulses != null) pulses.install(world);
+        if (step == -20 && flow != null) flow.load(world);
+        if (step == -5 && flow != null) flow.install(world);
         if (step == -20) for (var base : bases) setup(world, base);
         if (step == -18 && Boolean.getBoolean("lab.poiReplay")) PoiReplay.run(world, bases.get(0).pos);
         if (step == -17 && Boolean.getBoolean("lab.groundReplay")) GroundReplay.run(world, bases.get(0).pos);
@@ -641,6 +645,7 @@ public final class ChronosLab {
         if (cadence != null) cadence.change(world, step - warmup);
         if (range != null && step >= warmup) range.change(world, step - warmup);
         if (pulses != null && step >= warmup) pulses.start(world);
+        if (flow != null) flow.start(world, step);
         for (var village : villages) village.tick(world, step >= warmup ? step - warmup : step);
         if (searchDemand != null) searchDemand.start(observed);
         if (navigation != null && step % 5 == 0) {
@@ -795,6 +800,7 @@ public final class ChronosLab {
             if (heldMap != null) heldMap.observe(step - warmup);
             if (switchback != null) switchback.verify(server.overworld(), step - warmup);
         }
+        if (flow != null && step >= 0) flow.finish(server.overworld(), step - warmup);
         if (++step < warmup + ticks) return;
         if (reload != null) {
             if (!reload.isDone()) throw new AssertionError("Resource reload still in flight");
@@ -802,6 +808,10 @@ public final class ChronosLab {
             reload = null;
         }
         String prefix = phase + "-" + modes[phase];
+        if (flow != null) {
+            Files.writeString(Path.of(prefix + "-flow.json"), new Gson().toJson(flow.samples));
+            flow.samples.clear();
+        }
         if (boxMenu != null) Files.writeString(Path.of(prefix + "-box.json"), new Gson().toJson(boxMenu.samples));
         if (range != null) Files.writeString(Path.of(prefix + "-range.json"), new Gson().toJson(range.samples));
         if (pulses != null) {
