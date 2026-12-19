@@ -11,11 +11,11 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 abstract class ChronosWake {
     @Inject(method = {"setLevel", "setBlockState", "setRemoved", "clearRemoved"}, at = @At("HEAD"))
     private void auramchronos$changed(CallbackInfo info) {
-        if (MachineDispatch.SLEEP) MachineDispatch.wake(this);
+        if (MachineDispatch.SLEEP || MachineDispatch.RUNS) MachineDispatch.wake(this);
     }
 
     @Inject(method = "onChunkUnloaded", at = @At("HEAD"), remap = false)
     private void auramchronos$unload(CallbackInfo info) {
-        if (MachineDispatch.SLEEP) MachineDispatch.wake(this);
+        if (MachineDispatch.SLEEP || MachineDispatch.RUNS) MachineDispatch.wake(this);
     }
 }

@@ -1,6 +1,7 @@
 package art.arcane.auramchronos.mixin.minecraft;
 
 import art.arcane.auramchronos.MachineDispatch;
+import art.arcane.auramchronos.TickOrder;
 import com.llamalad7.mixinextras.injector.v2.WrapWithCondition;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.TickingBlockEntity;
@@ -19,9 +20,14 @@ abstract class ChronosDispatch implements MachineDispatch.Grouped {
         return ticker instanceof MachineDispatch.Source source ? source.auramchronos$group(world) : null;
     }
 
+    @Override public TickOrder.Member auramchronos$member() {
+        return ticker instanceof MachineDispatch.Source source ? source.auramchronos$member() : null;
+    }
+
     @Inject(method = "rebind", at = @At("HEAD"))
     private void auramchronos$rebind(CallbackInfo info) {
-        if (MachineDispatch.SLEEP && ticker instanceof MachineDispatch.Source source) source.auramchronos$wake();
+        if ((MachineDispatch.SLEEP || MachineDispatch.RUNS) && ticker instanceof MachineDispatch.Source source)
+            source.auramchronos$wake();
     }
 
     @WrapWithCondition(method = "tick", at = @At(value = "INVOKE",

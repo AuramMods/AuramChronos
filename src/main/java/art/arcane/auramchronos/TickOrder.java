@@ -20,14 +20,33 @@ public final class TickOrder<Entry> extends ArrayList<Entry> {
     }
 
     static final class RangeCounts {
-        private long denied, adjacent, skipped;
+        private long denied, adjacent, skipped, built, reused;
 
         Map<String, Long> snapshot() {
-            return Map.of("denied", denied, "adjacent", adjacent, "skipped", skipped);
+            return Map.of("denied", denied, "adjacent", adjacent, "skipped", skipped, "built", built, "reused", reused);
         }
     }
 
-    record Range<Entry>(Function<Entry, Object> chunk, BooleanSupplier permitted, boolean apply, RangeCounts counts) {}
+    public interface Member {
+        Run auramchronos$run();
+        void auramchronos$join(Run run);
+    }
+
+    public static final class Run {
+        private Object epoch;
+        private final int start, end;
+
+        private Run(Object epoch, int start, int end) {
+            this.epoch = epoch;
+            this.start = start;
+            this.end = end;
+        }
+
+        public void invalidate() { epoch = null; }
+    }
+
+    record Range<Entry>(Function<Entry, Object> chunk, BooleanSupplier permitted, boolean apply, RangeCounts counts,
+                        Function<Entry, Member> member) {}
 
     enum End { PARKED, INPUT, LIFECYCLE, RESET }
     record Activity(int span, int skipped, long clockVisits, End end) {}
@@ -182,6 +201,8 @@ public final class TickOrder<Entry> extends ArrayList<Entry> {
     private final transient Mask mask = new Mask();
     private transient int layout, current = -1;
     private transient boolean sharedRange;
+    private transient RangeCounts runSession;
+    private transient Object runEpoch;
 
     @Override public boolean add(Entry entry) {
         int before = modCount;
@@ -209,6 +230,11 @@ public final class TickOrder<Entry> extends ArrayList<Entry> {
 
     Iterator<Entry> pass(Counts counts, BooleanSupplier permitted, BooleanSupplier clockQuiet, Range<Entry> range) {
         current = -1;
+        RangeCounts session = range != null && range.apply && range.member != null ? range.counts : null;
+        if (runSession != session || layout != modCount) {
+            runEpoch = null;
+            runSession = session;
+        }
         if (mask.counts != counts || layout != modCount) {
             mask.reset();
             mask.counts = counts;
@@ -225,12 +251,25 @@ public final class TickOrder<Entry> extends ArrayList<Entry> {
                 Object chunk = range.chunk.apply(get(last));
                 if (chunk == null) return;
                 range.counts.denied++;
+                if (runSession != null && runEpoch != null && next == last + 1) {
+                    Member head = range.member.apply(get(last));
+                    Run run = head == null ? null : head.auramchronos$run();
+                    if (run != null && run.epoch == runEpoch && run.start == last) {
+                        int followers = run.end - next;
+                        next = run.end;
+                        range.counts.reused += followers;
+                        range.counts.adjacent += followers;
+                        range.counts.skipped += followers;
+                    }
+                }
+                int checked = next;
                 while (next < size() && range.chunk.apply(get(next)) == chunk) {
                     range.counts.adjacent++;
                     if (!range.apply) break;
                     next++;
                     range.counts.skipped++;
                 }
+                if (runSession != null && next > checked && next - last >= 8) remember(range, last, next);
             }
 
             @Override public boolean hasNext() {
@@ -262,6 +301,7 @@ public final class TickOrder<Entry> extends ArrayList<Entry> {
                 if (last < 0) throw new IllegalStateException();
                 if (expected != modCount) throw new ConcurrentModificationException();
                 TickOrder.this.remove(last);
+                runEpoch = null;
                 expected = layout = modCount;
                 mask.remove(last);
                 next--;
@@ -270,17 +310,34 @@ public final class TickOrder<Entry> extends ArrayList<Entry> {
         };
     }
 
+    private void remember(Range<Entry> range, int start, int end) {
+        if (runEpoch == null) runEpoch = new Object();
+        Run run = new Run(runEpoch, start, end);
+        for (int index = start; index < end; index++) {
+            Member member = range.member.apply(get(index));
+            if (member == null) {
+                run.invalidate();
+                return;
+            }
+            member.auramchronos$join(run);
+        }
+        range.counts.built++;
+    }
+
     @Override public Entry set(int index, Entry entry) {
+        runEpoch = null;
         mask.reset();
         return super.set(index, entry);
     }
 
     @Override public void sort(Comparator<? super Entry> comparator) {
+        runEpoch = null;
         mask.reset();
         super.sort(comparator);
     }
 
     @Override public void replaceAll(UnaryOperator<Entry> operation) {
+        runEpoch = null;
         mask.reset();
         super.replaceAll(operation);
     }

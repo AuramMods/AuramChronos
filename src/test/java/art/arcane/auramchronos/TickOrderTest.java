@@ -23,7 +23,7 @@ public class TickOrderTest {
             case "hopper", "smoker" -> "first";
             case "furnace" -> "second";
             default -> null;
-        }, () -> enabled[0], apply, totals);
+        }, () -> enabled[0], apply, totals, null);
         return (TickOrder.Cursor<String>) list.pass(counts, () -> true, () -> true, range);
     }
 
@@ -67,7 +67,7 @@ public class TickOrderTest {
         var range = new TickOrder.Range<String>(entry -> switch (entry) {
             case "hopper", "smoker" -> "chunk";
             default -> null;
-        }, () -> true, true, totals);
+        }, () -> true, true, totals, null);
         var cursor = (TickOrder.Cursor<String>) list.pass(null, () -> false, () -> false, range);
         var visits = new ArrayList<String>();
         boolean active = false;

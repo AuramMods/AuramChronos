@@ -31,6 +31,7 @@ public final class MachineDispatch {
     public static final boolean ENABLED = Boolean.getBoolean("auramchronos.dispatch");
     public static final boolean SLEEP = ENABLED && Boolean.getBoolean("auramchronos.sleep");
     public static final boolean RANGE = Boolean.getBoolean("auramchronos.range");
+    public static final boolean RUNS = RANGE && Boolean.getBoolean("auramchronos.runs");
 
     public interface Order {
         List<TickingBlockEntity> auramchronos$order();
@@ -38,6 +39,7 @@ public final class MachineDispatch {
 
     public interface Grouped {
         LevelChunk auramchronos$group(Level world);
+        TickOrder.Member auramchronos$member();
     }
 
     public interface Source extends Grouped {
@@ -95,6 +97,7 @@ public final class MachineDispatch {
     }
 
     public static void wake(Object machine) {
+        if (RUNS && machine instanceof TickOrder.Member member) member.auramchronos$join(null);
         var wake = ticket(machine);
         if (wake != null) wake.wake(false);
     }
@@ -116,7 +119,8 @@ public final class MachineDispatch {
         TickOrder.Range<TickingBlockEntity> range = grouping == null ? null : new TickOrder.Range<>(
                 entry -> entry instanceof Grouped grouped ? grouped.auramchronos$group(world) : null,
                 () -> Chronos.current(world, Site.RANGE) == grouping && !observed(world),
-                grouping.mode(Site.RANGE) == Mode.APPLY, grouping.rangeCounts);
+                grouping.mode(Site.RANGE) == Mode.APPLY, grouping.rangeCounts,
+                RUNS ? entry -> entry instanceof Grouped grouped ? grouped.auramchronos$member() : null : null);
         return order.pass(runtime == null ? null : runtime.sleepCounts, () -> scheduler(world) == runtime,
                 () -> runtime.clockQuiet(world), range);
     }

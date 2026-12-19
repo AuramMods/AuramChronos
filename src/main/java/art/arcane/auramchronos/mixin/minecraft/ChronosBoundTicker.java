@@ -1,6 +1,7 @@
 package art.arcane.auramchronos.mixin.minecraft;
 
 import art.arcane.auramchronos.MachineDispatch;
+import art.arcane.auramchronos.TickOrder;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntityTicker;
@@ -30,6 +31,10 @@ abstract class ChronosBoundTicker implements MachineDispatch.Source {
     }
 
     @Override public void auramchronos$wake() { MachineDispatch.wake(blockEntity); }
+
+    @Override public TickOrder.Member auramchronos$member() {
+        return blockEntity instanceof TickOrder.Member member ? member : null;
+    }
 
     @Override public LevelChunk auramchronos$group(Level world) {
         return loggedInvalidBlockState ? null : MachineDispatch.group(world, auramchronos$chunk, blockEntity);
