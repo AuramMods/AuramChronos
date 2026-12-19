@@ -117,12 +117,20 @@ public final class MachineDispatch {
         var runtime = SLEEP ? scheduler(world) : null;
         var grouping = RANGE && world.getClass() == ServerLevel.class ? Chronos.current(world, Site.RANGE) : null;
         TickOrder.Range<TickingBlockEntity> range = grouping == null ? null : new TickOrder.Range<>(
-                entry -> entry instanceof Grouped grouped ? grouped.auramchronos$group(world) : null,
+                entry -> group(world, entry),
                 () -> Chronos.current(world, Site.RANGE) == grouping && !observed(world),
                 grouping.mode(Site.RANGE) == Mode.APPLY, grouping.rangeCounts,
                 RUNS ? entry -> entry instanceof Grouped grouped ? grouped.auramchronos$member() : null : null);
         return order.pass(runtime == null ? null : runtime.sleepCounts, () -> scheduler(world) == runtime,
                 () -> runtime.clockQuiet(world), range);
+    }
+
+    public static void deniedOnNativePass(Level world, TickOrder<TickingBlockEntity> order, TickingBlockEntity entry) {
+        if (!observed(world)) order.deniedOnNativePass(world, entry, MachineDispatch::group);
+    }
+
+    private static LevelChunk group(Level world, TickingBlockEntity entry) {
+        return entry instanceof Grouped grouped ? grouped.auramchronos$group(world) : null;
     }
 
     public static LevelChunk group(Level world, LevelChunk chunk, BlockEntity machine) {

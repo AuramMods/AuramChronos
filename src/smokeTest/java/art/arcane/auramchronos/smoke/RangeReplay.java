@@ -1,6 +1,7 @@
 package art.arcane.auramchronos.smoke;
 
 import art.arcane.auramchronos.MachineDispatch;
+import art.arcane.auramchronos.TickOrder;
 import art.arcane.auramchronos.smoke.mixin.ChronosTickerAccess;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
@@ -13,6 +14,7 @@ import net.minecraft.world.level.block.entity.TickingBlockEntity;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.IdentityHashMap;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 
@@ -31,9 +33,9 @@ public final class RangeReplay {
     private final List<TickingBlockEntity> heads = new ArrayList<>();
     private final List<Object> visited = new ArrayList<>();
     private ChunkPos previous;
-    private int visits, runs, calls;
+    private int visits, runs, calls, nativeVisits;
     private record Sample(int step, int installed, int runs, int visits, int calls, int ticking, int advanced,
-                          int nativeRuns, int retired) {}
+                          int nativeRuns, int retired, int nativeVisits) {}
     final List<Sample> samples = new ArrayList<>();
 
     static RangeReplay create(int phases) {
@@ -81,7 +83,7 @@ public final class RangeReplay {
     }
 
     void change(ServerLevel world, int step) {
-        visits = runs = calls = 0;
+        visits = runs = calls = nativeVisits = 0;
         previous = null;
         if (!PROBE) return;
         retired.clear();
@@ -116,19 +118,20 @@ public final class RangeReplay {
         if (expected.size() != installed.size()) throw new AssertionError("Missing installed wrapper at " + step);
     }
 
-    public void visit(Object ticker, boolean dispatch) {
+    public void dispatch(Object ticker) {
+        if (entries.containsKey(ticker) && !expected.isEmpty() && expected.get(calls++) != ticker)
+            throw new AssertionError("Out of order dispatch");
+    }
+
+    public void visit(Object ticker, Iterator<?> iterator) {
         var chunk = entries.get(ticker);
-        if (dispatch) {
-            if (chunk != null && !expected.isEmpty() && expected.get(calls++) != ticker)
-                throw new AssertionError("Out of order dispatch");
-        } else {
-            if (chunk != null) {
-                visited.add(ticker);
-                visits++;
-                if (chunk != previous) runs++;
-            }
-            previous = chunk;
+        if (chunk != null) {
+            visited.add(ticker);
+            visits++;
+            if (!(iterator instanceof TickOrder.Cursor<?>)) nativeVisits++;
+            if (chunk != previous) runs++;
         }
+        previous = chunk;
     }
 
     void observe(ServerLevel world, int step) {
@@ -143,6 +146,6 @@ public final class RangeReplay {
                 throw new AssertionError("Retired ticker still present at " + step);
             expected.clear();
         }
-        samples.add(new Sample(step, installed.size(), runs, visits, calls, ticking, advanced, heads.size(), retired.size()));
+        samples.add(new Sample(step, installed.size(), runs, visits, calls, ticking, advanced, heads.size(), retired.size(), nativeVisits));
     }
 }

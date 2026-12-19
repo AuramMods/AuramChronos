@@ -64,6 +64,14 @@ Changing the selection starts a fresh session, so every ticker earns its ticket
 again. See the [family comparison](https://github.com/AuramMods/Auram/blob/main/docs/CHRONOS_LAB.md#isolate-sleep-by-family).
 This is a source-only scheduling experiment, not a recommendation to enable it.
 
+The [range experiment](https://github.com/AuramMods/Auram/blob/main/docs/CHRONOS_LAB.md#share-an-inactive-chunk-decision)
+uses `-Dauramchronos.range=true` and `/chronos apply range`. It groups checks
+only after Minecraft denies a turn. Add `-Dauramchronos.runs=true` to cache
+group membership. Without sleep, a pass with no eligible denials returns the
+level to its normal iterator. The first new denial requests grouping on the
+next pass. No active machine loses a turn. Keep this off outside the lab.
+Use `/chronos off range` to stop grouping.
+
 ## Continue development here
 
 Start in `src/main/java/art/arcane/auramchronos/`. The `api` package defines

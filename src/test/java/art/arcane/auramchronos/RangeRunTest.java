@@ -4,6 +4,7 @@ import org.junit.Test;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Random;
 
@@ -37,13 +38,17 @@ public class RangeRunTest {
         for (int index = 0; index < count; index++) list.add(new Machine(chunk));
     }
 
-    private TickOrder.Cursor<Machine> begin(TickOrder.RangeCounts session) {
+    private Iterator<Machine> pass(TickOrder.RangeCounts session, TickOrder.Counts sleep) {
         inspections = 0;
         var range = new TickOrder.Range<Machine>(machine -> {
             inspections++;
             return machine.chunk;
         }, () -> true, true, session, machine -> machine);
-        return (TickOrder.Cursor<Machine>) list.pass(null, () -> false, () -> false, range);
+        return list.pass(sleep, () -> true, () -> false, range);
+    }
+
+    private TickOrder.Cursor<Machine> begin(TickOrder.RangeCounts session) {
+        return (TickOrder.Cursor<Machine>) pass(session, null);
     }
 
     private List<Machine> deniedPass() {
@@ -70,6 +75,68 @@ public class RangeRunTest {
         var restarted = begin(new TickOrder.RangeCounts());
         restarted.denied(restarted.next());
         assertEquals(384, inspections);
+    }
+
+    @Test public void nativeDenialRequestsTheNextPassWithoutSkippingTheCurrentOne() {
+        install(16, "west");
+        install(16, "east");
+        assertEquals(List.of(list.get(0), list.get(16)), deniedPass());
+        begin(totals).forEachRemaining(machine -> {});
+        var nativePass = pass(totals, null);
+        assertFalse(nativePass instanceof TickOrder.Cursor);
+        assertSame(list.get(0), nativePass.next());
+        nativePass.remove();
+        var visited = new ArrayList<Machine>();
+        while (nativePass.hasNext()) {
+            var entry = nativePass.next();
+            visited.add(entry);
+            list.deniedOnNativePass(totals, entry, (session, machine) -> machine.chunk);
+        }
+        assertEquals(list, visited);
+        assertEquals(0, inspections);
+        assertEquals(List.of(list.get(0), list.get(15)), deniedPass());
+        assertEquals(0L, totals.snapshot().get("reused").longValue());
+        assertEquals(List.of(list.get(0), list.get(15)), deniedPass());
+        assertEquals(29L, totals.snapshot().get("reused").longValue());
+        assertEquals(1L, totals.snapshot().get("nativePasses").longValue());
+    }
+
+    @Test public void unrelatedDenialsDoNotKeepAWholeLevelOnTheGroupingCursor() {
+        install(1, null);
+        install(16, "west");
+        var range = new TickOrder.Range<Machine>(machine -> machine.chunk, () -> true, true, totals, machine -> machine);
+        var cursor = (TickOrder.Cursor<Machine>) list.pass(null, () -> false, () -> false, range);
+        cursor.denied(cursor.next());
+        cursor.forEachRemaining(machine -> assertEquals("west", machine.chunk));
+        for (int step = 0; step < 3; step++) {
+            var nativePass = list.pass(null, () -> false, () -> false, range);
+            assertFalse(nativePass instanceof TickOrder.Cursor);
+            list.deniedOnNativePass(range, nativePass.next(), (rules, entry) -> rules.chunk().apply(entry));
+            if (step == 2) list.deniedOnNativePass(range, nativePass.next(), (rules, entry) -> rules.chunk().apply(entry));
+            nativePass.forEachRemaining(machine -> assertEquals("west", machine.chunk));
+        }
+        assertEquals(List.of(list.get(0), list.get(1)), deniedPass());
+    }
+
+    @Test public void nativeBypassIsLocalToOneLevelAndNeverSuppressesSleepOrShadow() {
+        install(16, "west");
+        begin(totals).forEachRemaining(machine -> {});
+        assertFalse(pass(totals, null) instanceof TickOrder.Cursor);
+        assertFalse(pass(totals, null) instanceof TickOrder.Cursor);
+        var other = new TickOrder<Machine>();
+        var range = new TickOrder.Range<Machine>(machine -> machine.chunk, () -> true, true, totals, machine -> machine);
+        assertTrue(other.pass(null, () -> true, () -> false, range) instanceof TickOrder.Cursor);
+        var sleep = new TickOrder.Counts();
+        var cursor = pass(totals, sleep);
+        assertTrue(cursor instanceof TickOrder.Cursor);
+        assertTrue(list.park(cursor.next(), sleep, new TickOrder.Wake()));
+        assertSame(list.get(1), pass(totals, sleep).next());
+        assertSame(list.get(0), pass(totals, null).next());
+        var shadow = new TickOrder.Range<Machine>(machine -> machine.chunk, () -> true, false, totals, machine -> machine);
+        assertTrue(list.pass(null, () -> true, () -> false, shadow) instanceof TickOrder.Cursor);
+        assertTrue(pass(totals, null) instanceof TickOrder.Cursor);
+        assertFalse(list.pass(null, () -> true, () -> false) instanceof TickOrder.Cursor);
+        assertTrue(pass(totals, null) instanceof TickOrder.Cursor);
     }
 
     @Test public void onlyChangedRunsLoseMembershipEvenWhenTwoWritesCancel() {

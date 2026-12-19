@@ -39,7 +39,11 @@ abstract class ChronosTickOrder implements MachineDispatch.Order {
     @ModifyExpressionValue(method = "tickBlockEntities", at = @At(value = "INVOKE",
             target = "Lnet/minecraft/world/level/Level;shouldTickBlocksAt(Lnet/minecraft/core/BlockPos;)Z"), require = 0)
     private boolean auramchronos$range(boolean allowed, @Local Iterator<?> iterator, @Local TickingBlockEntity entry) {
-        if (MachineDispatch.RANGE && !allowed && iterator instanceof TickOrder.Cursor<?> cursor) cursor.denied(entry);
+        if (MachineDispatch.RANGE && !allowed) {
+            if (iterator instanceof TickOrder.Cursor<?> cursor) cursor.denied(entry);
+            else if (MachineDispatch.RUNS && blockEntityTickers instanceof TickOrder<TickingBlockEntity> order)
+                MachineDispatch.deniedOnNativePass((Level) (Object) this, order, entry);
+        }
         return allowed;
     }
 }

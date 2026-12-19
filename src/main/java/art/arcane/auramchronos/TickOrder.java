@@ -10,6 +10,7 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.NoSuchElementException;
+import java.util.function.BiFunction;
 import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 import java.util.function.UnaryOperator;
@@ -20,10 +21,11 @@ public final class TickOrder<Entry> extends ArrayList<Entry> {
     }
 
     static final class RangeCounts {
-        private long denied, adjacent, skipped, built, reused;
+        private long denied, adjacent, skipped, built, reused, nativePasses;
 
         Map<String, Long> snapshot() {
-            return Map.of("denied", denied, "adjacent", adjacent, "skipped", skipped, "built", built, "reused", reused);
+            return Map.of("denied", denied, "adjacent", adjacent, "skipped", skipped, "built", built, "reused", reused,
+                    "nativePasses", nativePasses);
         }
     }
 
@@ -202,6 +204,7 @@ public final class TickOrder<Entry> extends ArrayList<Entry> {
     private transient int layout, current = -1;
     private transient boolean sharedRange;
     private transient RangeCounts runSession;
+    private transient boolean groupingRequested;
     private transient Object runEpoch;
 
     @Override public boolean add(Entry entry) {
@@ -228,9 +231,16 @@ public final class TickOrder<Entry> extends ArrayList<Entry> {
         return pass(counts, permitted, clockQuiet, null);
     }
 
+    <Context> void deniedOnNativePass(Context context, Entry entry, BiFunction<Context, Entry, ?> chunk) {
+        if (runSession != null && !sharedRange && !groupingRequested && chunk.apply(context, entry) != null)
+            groupingRequested = true;
+    }
+
     Iterator<Entry> pass(Counts counts, BooleanSupplier permitted, BooleanSupplier clockQuiet, Range<Entry> range) {
         current = -1;
         RangeCounts session = range != null && range.apply && range.member != null ? range.counts : null;
+        boolean bypass = counts == null && session != null && session == runSession && !groupingRequested;
+        groupingRequested = false;
         if (runSession != session || layout != modCount) {
             runEpoch = null;
             runSession = session;
@@ -241,6 +251,10 @@ public final class TickOrder<Entry> extends ArrayList<Entry> {
             layout = modCount;
         } else mask.compact();
         if (sharedRange || counts == null && range == null) return iterator();
+        if (bypass) {
+            session.nativePasses++;
+            return iterator();
+        }
         return new Cursor<>() {
             private int next, last = -1, expected = modCount;
 
@@ -250,8 +264,9 @@ public final class TickOrder<Entry> extends ArrayList<Entry> {
                 current = -1;
                 Object chunk = range.chunk.apply(get(last));
                 if (chunk == null) return;
+                groupingRequested = true;
                 range.counts.denied++;
-                if (runSession != null && runEpoch != null && next == last + 1) {
+                if (session != null && session == runSession && runEpoch != null && next == last + 1) {
                     Member head = range.member.apply(get(last));
                     Run run = head == null ? null : head.auramchronos$run();
                     if (run != null && run.epoch == runEpoch && run.start == last) {
@@ -269,7 +284,7 @@ public final class TickOrder<Entry> extends ArrayList<Entry> {
                     next++;
                     range.counts.skipped++;
                 }
-                if (runSession != null && next > checked && next - last >= 8) remember(range, last, next);
+                if (session != null && session == runSession && next > checked && next - last >= 8) remember(range, last, next);
             }
 
             @Override public boolean hasNext() {
