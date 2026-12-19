@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.PriorityBlockingQueue;
@@ -19,6 +20,10 @@ import java.util.function.Function;
 import java.util.function.Supplier;
 
 public final class PredictionLane implements AutoCloseable {
+    private static final int PROMOTE_AFTER = 3, MEMORY_TICKS = 20, MAX_WAITING_AREAS = 256;
+
+    private record Wait(int deadline, int misses) {}
+
     public record Limits(int workers, int jobs, int bytes, int batch, int areaJobs, long copyNanos) {
         public Limits {
             if (workers < 0 || workers > 32 || jobs < 1 || jobs > 4096 || bytes < 1 || batch < 1
@@ -46,8 +51,8 @@ public final class PredictionLane implements AutoCloseable {
                 .thenComparingDouble(Priority::distance);
     }
     public record Admission(int arrival, Area area, int deadline, int round, int inherited, Double distance, Long queued,
-                            Source source) {}
-    public record Admissions(List<List<Admission>> groups, long dropped) {}
+                            Source source, int misses) {}
+    public record Admissions(List<List<Admission>> groups, long dropped, int promoteAfter) {}
     public record Timing(int submitted, int deadline, long queued, long start, long end, String worker) {}
     public record Answer<Result>(Result value, Timing timing, String failure) {}
     public record Status(int workers, int jobLimit, int held, int bytes, int queue, int running, long copiedNanos,
@@ -181,6 +186,8 @@ public final class PredictionLane implements AutoCloseable {
     private final Capacity capacity = new Capacity();
     private final Map<Object, Ticket<?, ?>> held = new HashMap<>();
     private final Map<Area, Integer> areas = new HashMap<>();
+    private final LinkedHashMap<Area, Wait> waiting = new LinkedHashMap<>();
+    private long budgetDeclines;
     private final Map<String, Long> declined = new HashMap<>();
     private final ArrayList<Ticket<?, ?>> staged = new ArrayList<>();
     private final ArrayList<Candidate<?>> due = new ArrayList<>();
@@ -220,23 +227,28 @@ public final class PredictionLane implements AutoCloseable {
 
     public Admissions admissions() {
         checkOwner();
-        return new Admissions(List.copyOf(admissions), droppedAdmissions);
+        return new Admissions(List.copyOf(admissions), droppedAdmissions, PROMOTE_AFTER);
     }
 
     private static final class Candidate<Value> {
         static final Comparator<Candidate<?>> URGENCY = Comparator
                 .comparing((Candidate<?> job) -> job.priority.source.purpose)
                 .thenComparingInt(job -> job.priority.deadline);
+        static final Comparator<Candidate<?>> ADMISSION = URGENCY
+                .thenComparing((first, second) -> Integer.compare(second.priority.inherited, first.priority.inherited))
+                .thenComparingInt(job -> job.misses >= PROMOTE_AFTER ? -job.misses : 0)
+                .thenComparingDouble(job -> job.priority.distance);
         final Value value;
         final Priority priority;
-        final int arrival;
+        final int arrival, misses;
         final BiFunction<Value, Priority, Ticket<?, ?>> submit;
         int round;
 
-        Candidate(Value value, Priority priority, int arrival, BiFunction<Value, Priority, Ticket<?, ?>> submit) {
+        Candidate(Value value, Priority priority, int arrival, int misses, BiFunction<Value, Priority, Ticket<?, ?>> submit) {
             this.value = value;
             this.priority = priority;
             this.arrival = arrival;
+            this.misses = misses;
             this.submit = submit;
         }
 
@@ -249,13 +261,34 @@ public final class PredictionLane implements AutoCloseable {
         if (closed) return;
         for (Value value : notices) {
             Priority priority = rank.apply(value);
-            if (priority != null) due.add(new Candidate<>(value, priority, due.size(), submit));
+            if (priority == null) continue;
+            Wait wait = priority.source.purpose == Purpose.LIVE && !waiting.isEmpty() ? waiting.get(priority.area) : null;
+            int misses = wait != null && priority.deadline > wait.deadline
+                    && (long) priority.deadline - wait.deadline <= MEMORY_TICKS ? wait.misses : 0;
+            due.add(new Candidate<>(value, priority, due.size(), misses, submit));
+        }
+    }
+
+    private void recordTurn(Candidate<?> job, boolean admitted, boolean limited) {
+        Priority priority = job.priority;
+        if (priority.source.purpose != Purpose.LIVE) return;
+        if (admitted) {
+            if (!waiting.isEmpty()) waiting.remove(priority.area);
+        } else if (limited && job.round == 0) {
+            Wait previous = waiting.get(priority.area);
+            if (previous != null && previous.deadline == priority.deadline) return;
+            waiting.remove(priority.area);
+            if (waiting.size() == MAX_WAITING_AREAS) waiting.remove(waiting.keySet().iterator().next());
+            waiting.put(priority.area, new Wait(priority.deadline, job.misses + 1));
         }
     }
 
     private void admitDue() {
-        if (due.size() > 1) {
-            due.sort(Candidate.URGENCY.thenComparing(job -> job.priority, Priority.WITHIN_ROUND));
+        if (due.size() == 1) {
+            var job = due.get(0);
+            job.round = areas.getOrDefault(job.priority.area, 0);
+        } else if (due.size() > 1) {
+            due.sort(Candidate.ADMISSION);
             var turns = new HashMap<Area, Integer>();
             for (var job : due) {
                 Area area = job.priority.area;
@@ -265,7 +298,7 @@ public final class PredictionLane implements AutoCloseable {
             due.sort(Candidate.URGENCY.thenComparingInt(job -> job.round));
         }
         ArrayList<Admission> trace = null;
-        if (traceRemaining >= 0 && due.size() > 1) {
+        if (traceRemaining >= 0 && !due.isEmpty()) {
             if (due.size() > traceRemaining) droppedAdmissions += due.size();
             else {
                 traceRemaining -= due.size();
@@ -273,12 +306,14 @@ public final class PredictionLane implements AutoCloseable {
             }
         }
         for (var job : due) {
+            long before = budgetDeclines;
             var ticket = job.offer();
+            recordTurn(job, ticket != null, budgetDeclines != before);
             if (trace != null) {
                 Priority priority = job.priority;
                 trace.add(new Admission(job.arrival, priority.area, priority.deadline, job.round, priority.inherited,
                         Double.isFinite(priority.distance) ? priority.distance : null, ticket == null ? null : ticket.queued,
-                        priority.source));
+                        priority.source, job.misses));
             }
         }
         if (trace != null) admissions.add(List.copyOf(trace));
@@ -299,14 +334,19 @@ public final class PredictionLane implements AutoCloseable {
             copied = admitted = 0;
         }
         if (priority.deadline < tick) return decline("late");
-        if (admitted >= limits.batch || copied >= limits.copyNanos) return decline("copy-budget");
+        if (admitted >= limits.batch || copied >= limits.copyNanos) {
+            budgetDeclines++;
+            return decline("copy-budget");
+        }
         if (capacity.held.get() >= limits.jobs) {
             saturated = true;
+            budgetDeclines++;
             return decline("jobs");
         }
         if (bytes < 1 || bytes > limits.bytes) return decline("bytes");
         if (bytes > limits.bytes - capacity.bytes.get()) {
             saturated = true;
+            budgetDeclines++;
             return decline("bytes");
         }
         int round = areas.getOrDefault(priority.area, 0);
@@ -463,6 +503,7 @@ public final class PredictionLane implements AutoCloseable {
         checkOwner();
         closed = true;
         due.clear();
+        waiting.clear();
         held.values().forEach(this::releaseOwner);
         held.clear();
         if (executor != null) executor.shutdown();

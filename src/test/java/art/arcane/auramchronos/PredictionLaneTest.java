@@ -16,6 +16,97 @@ public class PredictionLaneTest {
     private static final Source LIVE = new Source("FORAGE", Purpose.LIVE);
     private static final Source SHADOW = new Source("COOKING", Purpose.SHADOW);
 
+    private static List<Integer> contest(PredictionLane lane, int tick, List<Integer> chunks) {
+        var copies = new ArrayList<Integer>();
+        var admitted = new ArrayList<Ticket<Integer, Integer>>();
+        lane.collectDue(chunks, chunk -> new Priority(area(chunk).area(), tick + 1, 0, chunk, LIVE),
+                (chunk, priority) -> {
+                    int key = admitted.size();
+                    var ticket = lane.offer(key, tick, priority, 1, value -> value, () -> {
+                        copies.add(chunk);
+                        return chunk;
+                    });
+                    if (ticket != null) admitted.add(ticket);
+                    return ticket;
+                });
+        lane.dispatch();
+        for (int index = 0; index < admitted.size(); index++) assertTrue(lane.retire(index, admitted.get(index)));
+        return copies;
+    }
+
+    @Test public void repeatedNearWinsCannotLockDistantChunksOutOfTheOnlySlot() {
+        try (var lane = new PredictionLane(new Limits(0, 1, 100, 64, 1, Long.MAX_VALUE))) {
+            var winners = new ArrayList<Integer>();
+            for (int tick = 0; tick < 12; tick++) {
+                winners.addAll(contest(lane, tick, List.of(200, 200, 200, 100, 2)));
+            }
+            assertEquals(List.of(2, 2, 2, 100, 200, 2, 2, 100, 200, 2, 2, 100), winners);
+            assertEquals(12, lane.status().submitted());
+            assertEquals(0, lane.status().held());
+            assertEquals(Long.valueOf(48), lane.status().declined().get("jobs"));
+        }
+    }
+
+    @Test public void soloWinsAndQuietIntervalsResetAreaPriority() {
+        try (var lane = new PredictionLane(new Limits(0, 1, 100, 64, 1, Long.MAX_VALUE), 64)) {
+            for (int tick = 1; tick <= 3; tick++) assertEquals(List.of(2), contest(lane, tick, List.of(2, 100, 200)));
+            assertEquals(List.of(100), contest(lane, 4, List.of(100)));
+            assertEquals(List.of(2), contest(lane, 5, List.of(100, 2)));
+            assertEquals(List.of(2), contest(lane, 24, List.of(200, 2)));
+            var log = lane.admissions();
+            assertEquals(3, log.promoteAfter());
+            assertEquals(3, log.groups().get(3).get(0).misses());
+            assertEquals(0, log.groups().get(4).get(1).misses());
+            assertEquals(0, log.groups().get(5).get(1).misses());
+        }
+    }
+
+    @Test public void bytePressureRemembersOnlyTheLast256DeniedAreas() {
+        try (var lane = new PredictionLane(new Limits(0, 8, 1, 64, 1, Long.MAX_VALUE), 512)) {
+            var chunks = new ArrayList<Integer>();
+            for (int chunk = 0; chunk <= 257; chunk++) chunks.add(chunk);
+            assertEquals(List.of(0), contest(lane, 1, chunks));
+            assertEquals(Long.valueOf(257), lane.status().declined().get("bytes"));
+            assertEquals(List.of(1), contest(lane, 2, List.of(1, 2, 257)));
+            var next = lane.admissions().groups().get(1);
+            assertEquals(List.of(0, 1, 1), next.stream().map(Admission::misses).toList());
+            assertEquals(0, lane.status().bytes());
+        }
+    }
+
+    @Test public void onlyTheLosingLiveAreaInTheSameDimensionGetsCredit() {
+        try (var lane = new PredictionLane(new Limits(0, 2, 100, 2, 1, Long.MAX_VALUE), 64)) {
+            for (int tick = 1; tick <= 3; tick++) {
+                assertEquals(List.of(2, 3), contest(lane, tick, List.of(2, 2, 3, 200, 200)));
+            }
+            var far = area(200).area();
+            var other = new Area("elsewhere", 200, 0);
+            lane.collectDue(List.of(new Priority(far, 24, 0, 1, SHADOW), new Priority(other, 24, 0, 2, LIVE),
+                            new Priority(far, 24, 0, 200, LIVE), new Priority(area(2).area(), 24, 1, 999, LIVE)),
+                    priority -> priority, (key, priority) -> lane.offer(key, 23, priority, 1, value -> value, () -> 1));
+            lane.dispatch();
+            var group = lane.admissions().groups().get(3);
+            assertEquals(List.of(3, 2, 1, 0), group.stream().map(Admission::arrival).toList());
+            assertEquals(List.of(0, 3, 0, 0), group.stream().map(Admission::misses).toList());
+            assertNotNull(group.get(1).queued());
+            assertNull(group.get(2).queued());
+        }
+    }
+
+    @Test public void invalidCapturesNeverEarnTurns() {
+        try (var lane = new PredictionLane(new Limits(0, 1, 100, 64, 1, Long.MAX_VALUE), 64)) {
+            for (int tick = 1; tick <= 3; tick++) {
+                var denied = new Priority(area(200).area(), tick + 1, 0, 200, LIVE);
+                lane.collectDue(List.of(denied), priority -> priority, (key, priority) ->
+                        lane.offer(key, priority.deadline() - 1, priority, 1, value -> value, () -> { throw new IllegalStateException(); }));
+                lane.dispatch();
+            }
+            assertEquals(List.of(2), contest(lane, 4, List.of(200, 2)));
+            assertEquals(0, lane.admissions().groups().get(3).get(1).misses());
+            assertEquals(Long.valueOf(3), lane.status().declined().get("capture"));
+        }
+    }
+
     @Test public void allFamiliesRetireBeforeTheOnlySlotGoesToLiveWork() {
         var copies = new ArrayList<String>();
         try (var lane = new PredictionLane(new Limits(0, 1, 100, 5, 1, Long.MAX_VALUE), 8)) {
