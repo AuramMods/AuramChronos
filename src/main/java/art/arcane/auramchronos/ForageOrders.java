@@ -17,10 +17,10 @@ final class ForageOrders {
     private final DeadlineQueue<Long, Scan> scans = new DeadlineQueue<>(MAX_OBSERVERS);
     private final PredictionLane lane;
     private final Operations.Bound<SensorBinding.View, Input, Order> items;
-    private final boolean async;
+    private final Source source;
     private WeakReference<Cloud> recent = new WeakReference<>(null);
     private int points;
-    private long prepared, batches, shared, captureNanos, dispatchNanos, validationNanos, inlineNanos, installNanos;
+    private long prepared, shared, captureNanos, dispatchNanos, validationNanos, inlineNanos, installNanos;
 
     record Result(boolean applied, String reason, Timing timing) {}
 
@@ -61,10 +61,10 @@ final class ForageOrders {
         }
     }
 
-    ForageOrders(PredictionLane lane, Operations.Bound<SensorBinding.View, Input, Order> items, boolean async) {
+    ForageOrders(PredictionLane lane, Operations.Bound<SensorBinding.View, Input, Order> items, boolean shadow) {
         this.lane = lane;
         this.items = items;
-        this.async = async;
+        source = new Source("FORAGE", shadow ? Purpose.SHADOW : Purpose.LIVE);
     }
 
     private static Area area(Villager observer) {
@@ -76,10 +76,7 @@ final class ForageOrders {
         if (scans.size() == 0) return;
         long start = System.nanoTime();
         var due = scans.endTick(now, this::release);
-        if (async && !due.isEmpty()) {
-            lane.admitDue(due, this::rank, this::submit);
-            batches += lane.dispatchGrouped(items.family().behavior());
-        }
+        if (lane.limits().workers() > 0 && !due.isEmpty()) lane.collectDue(due, this::rank, this::submit);
         dispatchNanos += System.nanoTime() - start;
     }
 
@@ -87,7 +84,7 @@ final class ForageOrders {
         Villager observer = scan.owner.get();
         if (observer == null || observer.isRemoved() || !scan.dimension.equals(observer.level().dimension().location().toString())) return null;
         if (scan.input.candidates() == scan.cloud.latest.candidates() && SensorBinding.matches(observer, scan.input.observer())) return null;
-        return new Priority(area(observer), scan.due, 0, Chronos.distance(observer.level(), observer.blockPosition()));
+        return new Priority(area(observer), scan.due, 0, Chronos.distance(observer.level(), observer.blockPosition()), source);
     }
 
     private Ticket<Input, Order> submit(Scan scan, Priority priority) {
@@ -118,7 +115,7 @@ final class ForageOrders {
         return answer.failure();
     }
 
-    Result sort(SensorBinding.View view, int tick, boolean shadow,
+    Result sort(SensorBinding.View view, int tick,
                 com.llamalad7.mixinextras.injector.wrapoperation.Operation<Void> nativeSort) {
         int count = view.candidates().size();
         Villager observer = view.observer();
@@ -169,7 +166,7 @@ final class ForageOrders {
             validationNanos += System.nanoTime() - start;
             if (!valid) return new Result(false, "comparator", null);
             start = System.nanoTime();
-            if (shadow) {
+            if (source.purpose() == Purpose.SHADOW) {
                 var copy = new ArrayList<>(view.candidates());
                 nativeSort.call(view.candidates(), view.comparator());
                 for (int rank = 0; rank < count; rank++) {
@@ -194,7 +191,7 @@ final class ForageOrders {
     }
 
     Map<String, Object> snapshot() {
-        return Map.of("observers", scans.size(), "points", points, "prepared", prepared, "batches", batches, "shared", shared, "captureNanos", captureNanos,
+        return Map.of("observers", scans.size(), "points", points, "prepared", prepared, "batches", lane.batches(source), "shared", shared, "captureNanos", captureNanos,
                 "dispatchNanos", dispatchNanos, "validationNanos", validationNanos, "inlineNanos", inlineNanos, "installNanos", installNanos);
     }
 }

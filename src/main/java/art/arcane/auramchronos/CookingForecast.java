@@ -10,8 +10,9 @@ import java.util.Map;
 import static art.arcane.auramchronos.api.PredictionLane.*;
 
 final class CookingForecast {
+    private static final Source SOURCE = new Source("COOKING", Purpose.SHADOW);
     private record Sample(Quiet.Recipe counters, int input, int fuel, int output) {}
-    private record Batch(Map<Long, Sample> samples, double distance) {}
+    private record Batch(Area area, Map<Long, Sample> samples, double distance) {}
     private record Result(Map<Long, Quiet.Delta> spans) {}
     private final Map<Area, Batch> collecting = new HashMap<>();
     private final Map<Area, Ticket<Batch, Result>> submitted = new HashMap<>();
@@ -28,7 +29,7 @@ final class CookingForecast {
         var level = machine.getLevel();
         var area = new Area(level.dimension().location().toString(), pos.getX() >> 4, pos.getZ() >> 4);
         if (!collecting.containsKey(area) && collecting.size() >= 32) return true;
-        var group = collecting.computeIfAbsent(area, ignored -> new Batch(new HashMap<>(), Chronos.distance(level, pos)));
+        var group = collecting.computeIfAbsent(area, key -> new Batch(key, new HashMap<>(), Chronos.distance(level, pos)));
         if (group.samples.size() >= 64) return true;
         long key = ((Lifetime) machine).auramchronos$chronosLifetime();
         var next = new Quiet.Recipe(after.burn(), after.progress(), before.duration(), 100, 100, true);
@@ -46,7 +47,7 @@ final class CookingForecast {
         return true;
     }
 
-    void dispatch(PredictionLane lane, int tick) {
+    void prepare(PredictionLane lane, int tick) {
         submitted.forEach((area, job) -> {
             var answer = job.ready();
             if (answer != null) computeNanos += answer.timing().end() - answer.timing().start();
@@ -54,13 +55,12 @@ final class CookingForecast {
         });
         submitted.clear();
         if (collecting.isEmpty()) return;
-        lane.admitDue(collecting.entrySet(), entry -> entry.getValue().samples.size() < 2 ? null
-                : new Priority(entry.getKey(), tick + 1, 0, entry.getValue().distance), (entry, priority) -> {
-            var area = entry.getKey();
-            var group = entry.getValue();
+        lane.collectDue(collecting.values(), group -> group.samples.size() < 2 ? null
+                : new Priority(group.area, tick + 1, 0, group.distance, SOURCE), (group, priority) -> {
+            var area = group.area;
             int count = group.samples.size();
             var job = lane.offer(area, tick, priority, 1024 + count * 384,
-                    CookingForecast::predict, () -> new Batch(Map.copyOf(group.samples), group.distance));
+                    CookingForecast::predict, () -> new Batch(area, Map.copyOf(group.samples), group.distance));
             if (job == null) rejected += count;
             else {
                 batches++;

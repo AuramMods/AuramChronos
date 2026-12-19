@@ -29,12 +29,13 @@ import static art.arcane.auramchronos.api.WalkSearch.*;
 
 public final class RouteTrials {
     private static final WalkSearch KERNEL = new WalkSearch();
+    private static final Source SOURCE = new Source("ROUTES", Purpose.SHADOW);
     private static final int MAX_BYTES = 512 * 1024;
     private final DeadlineQueue<Key, Notice> notices = new DeadlineQueue<>(256);
     private final Chronos runtime;
     private final PredictionLane lane;
     private final Map<String, Long> workers = new HashMap<>();
-    private long scheduled, declined, expired, invalidated, batches, forecastNanos, prepareNanos, checkNanos, matchedNanos;
+    private long scheduled, declined, expired, invalidated, forecastNanos, prepareNanos, checkNanos, matchedNanos;
     private Scan active;
 
     private record Key(long lifetime, int behavior) {}
@@ -123,7 +124,7 @@ public final class RouteTrials {
                 || notice.behavior.get() == null || !point(mob.blockPosition()).equals(notice.request.origin)) return null;
         var pos = mob.blockPosition();
         return new Priority(new Area(world.dimension().location().toString(), pos.getX() >> 4, pos.getZ() >> 4),
-                notice.due, 0, Chronos.distance(world, pos));
+                notice.due, 0, Chronos.distance(world, pos), SOURCE);
     }
 
     private Ticket<Input, Result> submit(Notice notice, Priority priority) {
@@ -145,8 +146,7 @@ public final class RouteTrials {
             expired++;
             release(notice);
         });
-        if (!due.isEmpty()) lane.admitDue(due, this::rank, this::submit);
-        batches += lane.dispatchGrouped(KERNEL);
+        if (!due.isEmpty()) lane.collectDue(due, this::rank, this::submit);
         prepareNanos += System.nanoTime() - start;
     }
 
@@ -231,7 +231,7 @@ public final class RouteTrials {
 
     Map<String, Object> snapshot() {
         return Map.of("scheduled", scheduled, "declined", declined, "expired", expired, "pending", notices.size(),
-                "invalidated", invalidated, "batches", batches, "workers", Map.copyOf(workers), "forecastNanos", forecastNanos,
+                "invalidated", invalidated, "batches", lane.batches(SOURCE), "workers", Map.copyOf(workers), "forecastNanos", forecastNanos,
                 "prepareNanos", prepareNanos, "matchedNativeNanos", matchedNanos);
     }
 }

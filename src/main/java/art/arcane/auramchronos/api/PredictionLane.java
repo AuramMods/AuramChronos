@@ -34,17 +34,25 @@ public final class PredictionLane implements AutoCloseable {
     }
 
     public record Area(String dimension, int chunkX, int chunkZ) {}
-    public record Priority(Area area, int deadline, int inherited, double distance) {
+    public enum Purpose { LIVE, SHADOW }
+    public record Source(String site, Purpose purpose) {}
+    private static final Source DIRECT = new Source("DIRECT", Purpose.LIVE);
+    public record Priority(Area area, int deadline, int inherited, double distance, Source source) {
+        public Priority(Area area, int deadline, int inherited, double distance) {
+            this(area, deadline, inherited, distance, DIRECT);
+        }
+
         private static final Comparator<Priority> WITHIN_ROUND = Comparator.comparingInt(Priority::inherited).reversed()
                 .thenComparingDouble(Priority::distance);
     }
-    public record Admission(int arrival, Area area, int deadline, int round, int inherited, Double distance, Long queued) {}
+    public record Admission(int arrival, Area area, int deadline, int round, int inherited, Double distance, Long queued,
+                            Source source) {}
     public record Admissions(List<List<Admission>> groups, long dropped) {}
     public record Timing(int submitted, int deadline, long queued, long start, long end, String worker) {}
     public record Answer<Result>(Result value, Timing timing, String failure) {}
     public record Status(int workers, int jobLimit, int held, int bytes, int queue, int running, long copiedNanos,
                          int highWater, long submitted, long expired, long cancelled, Map<String, Long> declined,
-                         long completed, long queueNanos, long kernelNanos, Long kernelCpu, Long unusedCpu) {}
+                         long completed, long queueNanos, long kernelNanos, Long kernelCpu, Long unusedCpu, long arbitrationNanos) {}
 
     private static final class Capacity {
         final AtomicInteger held = new AtomicInteger(), bytes = new AtomicInteger();
@@ -56,7 +64,8 @@ public final class PredictionLane implements AutoCloseable {
 
     public static final class Ticket<Input, Result> implements Runnable, Comparable<Ticket<?, ?>> {
         private static final Comparator<Ticket<?, ?>> ORDER = Comparator
-                .comparingLong((Ticket<?, ?> job) -> Math.min((long) job.priority.deadline, job.tick + 4L))
+                .comparing((Ticket<?, ?> job) -> job.priority.source.purpose)
+                .thenComparingLong(job -> Math.min((long) job.priority.deadline, job.tick + 4L))
                 .thenComparingInt(job -> job.round)
                 .thenComparing(job -> job.priority, Priority.WITHIN_ROUND).thenComparingLong(job -> job.serial);
         private final Capacity capacity;
@@ -174,6 +183,9 @@ public final class PredictionLane implements AutoCloseable {
     private final Map<Area, Integer> areas = new HashMap<>();
     private final Map<String, Long> declined = new HashMap<>();
     private final ArrayList<Ticket<?, ?>> staged = new ArrayList<>();
+    private final ArrayList<Candidate<?>> due = new ArrayList<>();
+    private final Map<Source, Long> batches = new HashMap<>();
+    private long arbitrationNanos;
     private final java.util.Set<Area> crowded = new java.util.HashSet<>();
     private final ThreadPoolExecutor executor;
     private final ArrayList<List<Admission>> admissions = new ArrayList<>();
@@ -212,59 +224,61 @@ public final class PredictionLane implements AutoCloseable {
     }
 
     private static final class Candidate<Value> {
+        static final Comparator<Candidate<?>> URGENCY = Comparator
+                .comparing((Candidate<?> job) -> job.priority.source.purpose)
+                .thenComparingInt(job -> job.priority.deadline);
         final Value value;
         final Priority priority;
         final int arrival;
+        final BiFunction<Value, Priority, Ticket<?, ?>> submit;
         int round;
 
-        Candidate(Value value, Priority priority, int arrival) {
+        Candidate(Value value, Priority priority, int arrival, BiFunction<Value, Priority, Ticket<?, ?>> submit) {
             this.value = value;
             this.priority = priority;
             this.arrival = arrival;
+            this.submit = submit;
+        }
+
+        Ticket<?, ?> offer() { return submit.apply(value, priority); }
+    }
+
+    public <Value> void collectDue(Collection<Value> notices, Function<Value, Priority> rank,
+                                   BiFunction<Value, Priority, Ticket<?, ?>> submit) {
+        checkOwner();
+        if (closed) return;
+        for (Value value : notices) {
+            Priority priority = rank.apply(value);
+            if (priority != null) due.add(new Candidate<>(value, priority, due.size(), submit));
         }
     }
 
-    public <Value> void admitDue(Collection<Value> due, Function<Value, Priority> rank,
-                                 BiFunction<Value, Priority, Ticket<?, ?>> submit) {
-        checkOwner();
-        if (closed || due.isEmpty()) return;
-        if (due.size() == 1) {
-            Value value = due.iterator().next();
-            Priority priority = rank.apply(value);
-            if (priority != null) submit.apply(value, priority);
-            return;
-        }
-        var candidates = new ArrayList<Candidate<Value>>(due.size());
-        for (Value value : due) {
-            Priority priority = rank.apply(value);
-            if (priority != null) candidates.add(new Candidate<>(value, priority, candidates.size()));
-        }
-        if (candidates.size() > 1) {
-            candidates.sort(Comparator.comparingInt((Candidate<Value> job) -> job.priority.deadline)
-                    .thenComparing(job -> job.priority, Priority.WITHIN_ROUND));
+    private void admitDue() {
+        if (due.size() > 1) {
+            due.sort(Candidate.URGENCY.thenComparing(job -> job.priority, Priority.WITHIN_ROUND));
             var turns = new HashMap<Area, Integer>();
-            for (var job : candidates) {
+            for (var job : due) {
                 Area area = job.priority.area;
                 job.round = turns.getOrDefault(area, areas.getOrDefault(area, 0));
                 turns.put(area, job.round + 1);
             }
-            candidates.sort(Comparator.comparingInt((Candidate<Value> job) -> job.priority.deadline)
-                    .thenComparingInt(job -> job.round));
+            due.sort(Candidate.URGENCY.thenComparingInt(job -> job.round));
         }
         ArrayList<Admission> trace = null;
-        if (traceRemaining >= 0 && candidates.size() > 1) {
-            if (candidates.size() > traceRemaining) droppedAdmissions += candidates.size();
+        if (traceRemaining >= 0 && due.size() > 1) {
+            if (due.size() > traceRemaining) droppedAdmissions += due.size();
             else {
-                traceRemaining -= candidates.size();
-                trace = new ArrayList<>(candidates.size());
+                traceRemaining -= due.size();
+                trace = new ArrayList<>(due.size());
             }
         }
-        for (var job : candidates) {
-            var ticket = submit.apply(job.value, job.priority);
+        for (var job : due) {
+            var ticket = job.offer();
             if (trace != null) {
                 Priority priority = job.priority;
                 trace.add(new Admission(job.arrival, priority.area, priority.deadline, job.round, priority.inherited,
-                        Double.isFinite(priority.distance) ? priority.distance : null, ticket == null ? null : ticket.queued));
+                        Double.isFinite(priority.distance) ? priority.distance : null, ticket == null ? null : ticket.queued,
+                        priority.source));
             }
         }
         if (trace != null) admissions.add(List.copyOf(trace));
@@ -325,34 +339,46 @@ public final class PredictionLane implements AutoCloseable {
         return ticket;
     }
 
-    public void dispatch() {
-        dispatch(null);
+    public long batches(Source source) {
+        checkOwner();
+        return batches.getOrDefault(source, 0L);
     }
 
-    public int dispatchGrouped(Operations.Behavior<?, ?> kernel) {
+    public void dispatch() {
         checkOwner();
-        if (staged.isEmpty()) return 0;
-        var jobs = new ArrayList<Ticket<?, ?>>();
-        staged.removeIf(job -> job.kernel == kernel && jobs.add(job));
-        jobs.sort(null);
-        int batches = 0;
-        for (int start = 0; start < jobs.size();) {
-            var head = jobs.get(start);
+        if (due.isEmpty() && staged.isEmpty()) return;
+        long before = System.nanoTime();
+        try {
+            admitDue();
+            dispatchStaged();
+        } finally {
+            due.clear();
+            arbitrationNanos += System.nanoTime() - before;
+        }
+    }
+
+    private void dispatchStaged() {
+        staged.sort(null);
+        for (int start = 0; start < staged.size();) {
+            var head = staged.get(start);
+            Source source = head.priority.source;
             int end = start + 1;
-            while (end < jobs.size() && end < start + 4) {
-                var next = jobs.get(end).priority;
-                if (!head.priority.area.equals(next.area) || head.priority.deadline != next.deadline
+            while (!source.equals(DIRECT) && end < staged.size() && end < start + 4) {
+                var ticket = staged.get(end);
+                var next = ticket.priority;
+                if (head.kernel != ticket.kernel || !source.equals(next.source)
+                        || !head.priority.area.equals(next.area) || head.priority.deadline != next.deadline
                         || head.priority.inherited != next.inherited) break;
                 end++;
             }
             if (end == start + 1) executor.execute(head);
             else {
-                executor.execute(new Batch(jobs, start, end));
-                batches++;
+                executor.execute(new Batch(staged, start, end));
+                batches.merge(source, 1L, Long::sum);
             }
             start = end;
         }
-        return batches;
+        staged.clear();
     }
 
     public void dispatch(Operations.Behavior<?, ?> kernel) {
@@ -429,12 +455,14 @@ public final class PredictionLane implements AutoCloseable {
                 staged.size() + (executor == null ? 0 : executor.getQueue().size()), executor == null ? 0 : executor.getActiveCount(),
                 totalCopied, highWater, submitted, expired, cancelled, Map.copyOf(declined),
                 capacity.completed.sum(), capacity.queue.sum(), capacity.elapsed.sum(),
-                capacity.metered ? capacity.cpu.sum() : null, capacity.metered ? capacity.cpu.sum() - capacity.used.sum() : null);
+                capacity.metered ? capacity.cpu.sum() : null, capacity.metered ? capacity.cpu.sum() - capacity.used.sum() : null,
+                arbitrationNanos);
     }
 
     @Override public void close() {
         checkOwner();
         closed = true;
+        due.clear();
         held.values().forEach(this::releaseOwner);
         held.clear();
         if (executor != null) executor.shutdown();

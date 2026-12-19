@@ -13,13 +13,97 @@ import static art.arcane.auramchronos.api.PredictionLane.*;
 import static org.junit.Assert.*;
 
 public class PredictionLaneTest {
+    private static final Source LIVE = new Source("FORAGE", Purpose.LIVE);
+    private static final Source SHADOW = new Source("COOKING", Purpose.SHADOW);
+
+    @Test public void allFamiliesRetireBeforeTheOnlySlotGoesToLiveWork() {
+        var copies = new ArrayList<String>();
+        try (var lane = new PredictionLane(new Limits(0, 1, 100, 5, 1, Long.MAX_VALUE), 8)) {
+            var spent = lane.offer(0, 19, new Priority(area(1).area(), 20, 0, 1, SHADOW), 100, value -> value, () -> 0);
+            lane.collectDue(List.of("forecast"), name -> new Priority(area(1).area(), 21, 2, 1, SHADOW),
+                    (name, priority) -> lane.offer(name, 20, priority, 100, value -> value, () -> copies.add(name)));
+            lane.collectDue(List.of(2, 3), chunk -> area(chunk),
+                    (chunk, priority) -> lane.offer(chunk, 20, priority, 100, value -> value, () -> copies.add("live" + chunk)));
+            assertTrue(copies.isEmpty());
+            assertTrue(lane.retire(0, spent));
+            lane.dispatch();
+            lane.dispatch();
+            assertEquals(List.of("live2"), copies);
+            assertEquals(Long.valueOf(2), lane.status().declined().get("jobs"));
+            var group = lane.admissions().groups().get(0);
+            assertEquals(List.of(1, 2, 0), group.stream().map(Admission::arrival).toList());
+            assertEquals(List.of(LIVE, LIVE, SHADOW), group.stream().map(Admission::source).toList());
+            assertNotNull(group.get(0).queued());
+            assertNull(group.get(2).queued());
+        }
+    }
+
+    @Test(timeout = 10000) public void mixedKernelsShareTurnsAndOnlyAdjacentPeersBatch() throws Exception {
+        var order = new ArrayList<String>();
+        var done = new CountDownLatch(5);
+        var other = new Source("OTHER", Purpose.LIVE);
+        Operations.Kernel<Integer, Boolean> first = number -> {
+            order.add("first" + number);
+            done.countDown();
+            return true;
+        };
+        Operations.Kernel<String, Boolean> second = name -> {
+            order.add(name);
+            done.countDown();
+            return true;
+        };
+        try (var lane = new PredictionLane(Limits.defaults(1))) {
+            lane.collectDue(List.of("shadow", "near"), name -> name.equals("shadow")
+                            ? new Priority(area(4).area(), 21, 0, 0, SHADOW)
+                            : new Priority(area(2).area(), 21, 0, 1, other),
+                    (name, priority) -> lane.offer(name, 20, priority, 10, second, () -> name));
+            lane.collectDue(List.of(1, 2, 3), number -> area(2),
+                    (number, priority) -> lane.offer(number, 20, priority, 10, first, () -> number));
+            lane.dispatch();
+            assertTrue(done.await(5, TimeUnit.SECONDS));
+            assertEquals(List.of("near", "first1", "first2", "first3", "shadow"), order);
+            assertEquals(1, lane.batches(LIVE));
+            assertEquals(0, lane.batches(other));
+        }
+    }
+
+    @Test(timeout = 10000) public void spentRunningWorkKeepsItsChargeAndDeclinesWithoutWaiting() throws Exception {
+        var started = new CountDownLatch(1);
+        var gate = new CountDownLatch(1);
+        try (var lane = new PredictionLane(Limits.defaults(1).withJobs(1))) {
+            var running = lane.offer(1, 19, new Priority(area(1).area(), 20, 0, 1, SHADOW), 100,
+                    value -> hold(started, gate), () -> 1);
+            lane.dispatch();
+            assertTrue(started.await(3, TimeUnit.SECONDS));
+            assertTrue(lane.retire(1, running));
+            lane.collectDue(List.of(2), PredictionLaneTest::area, (chunk, priority) ->
+                    lane.offer(chunk, 20, priority, 10, value -> value, () -> { throw new AssertionError(); }));
+            lane.dispatch();
+            assertEquals(Long.valueOf(1), lane.status().declined().get("jobs"));
+            assertEquals(100, lane.status().bytes());
+            gate.countDown();
+            while (lane.status().held() != 0) Thread.yield();
+            lane.dispatch();
+            assertEquals(1, lane.status().submitted());
+            assertNull(running.ready());
+        } finally { gate.countDown(); }
+    }
+
+    @Test public void closingDropsCollectedNoticesWithoutInvokingOwners() {
+        var lane = new PredictionLane(Limits.defaults(0));
+        lane.collectDue(List.of(1), PredictionLaneTest::area, (chunk, priority) -> { throw new AssertionError(); });
+        lane.close();
+        lane.dispatch();
+        assertEquals(0, lane.status().held());
+    }
+
     @Test public void rankBeforeChargingCopyBudgetKeepsAreaTurnsAndStableTies() {
         var limits = new Limits(0, 10, 1000, 4, 8, Long.MAX_VALUE);
         var nearby = new Area("overworld", 1, 1);
         var other = new Area("overworld", 9, 1);
         var copies = new ArrayList<Integer>();
         try (var lane = new PredictionLane(limits, 4)) {
-            lane.admitDue(List.of(1, 2, 3, 4, 5, 6), index -> switch (index) {
+            lane.collectDue(List.of(1, 2, 3, 4, 5, 6), index -> switch (index) {
                 case 1 -> new Priority(nearby, 12, 0, 19);
                 case 2, 3 -> new Priority(nearby, 12, 0, 16);
                 case 4 -> new Priority(other, 12, 1, 140);
@@ -29,6 +113,7 @@ public class PredictionLaneTest {
                 copies.add(index);
                 return index;
             }));
+            lane.dispatch();
             assertEquals(List.of(5, 4, 2, 3), copies);
             assertEquals(Long.valueOf(1), lane.status().declined().get("copy-budget"));
             assertEquals(5, lane.admissions().dropped());
@@ -44,12 +129,13 @@ public class PredictionLaneTest {
             var quiet = new Area("overworld", 0, 0);
             assertNotNull(lane.offer(0, 10, new Priority(busy, 11, 0, 0), 1, value -> value, () -> 0));
             var calls = new ArrayList<Integer>();
-            lane.admitDue(List.of(1, 2, 3), index -> new Priority(index == 1 ? busy : quiet, 11, index == 3 ? 1 : 0, index),
+            lane.collectDue(List.of(1, 2, 3), index -> new Priority(index == 1 ? busy : quiet, 11, index == 3 ? 1 : 0, index),
                     (index, priority) -> lane.offer(index, 10, priority, 1, value -> value, () -> {
                         calls.add(index);
                         if (index == 3) throw new IllegalStateException();
                         return index;
                     }));
+            lane.dispatch();
             assertEquals(List.of(3, 1), calls);
             assertEquals(Long.valueOf(1), lane.status().declined().get("capture"));
             assertEquals(2, lane.status().held());
@@ -72,10 +158,11 @@ public class PredictionLaneTest {
             var tickets = new ArrayList<Ticket<Integer, Integer>>();
             for (int index = 0; index < 8; index++) {
                 int value = index;
-                var priority = index < 4 ? new Priority(area(1).area(), 2, 0, 1) : area(2);
+                var priority = index < 4 ? new Priority(area(1).area(), 2, 0, 1, LIVE) : area(2);
                 tickets.add(lane.offer(index, 1, priority, 100, kernel, () -> value));
             }
-            assertEquals(2, lane.dispatchGrouped(kernel));
+            lane.dispatch();
+            assertEquals(2, lane.batches(LIVE));
             assertTrue(started.await(3, TimeUnit.SECONDS));
             assertTrue(lane.retire(1, tickets.get(1)));
             assertTrue(lane.retire(4, tickets.get(4)));
@@ -108,7 +195,8 @@ public class PredictionLaneTest {
                 int value = index;
                 lane.offer(index, 1, area(1), 100, kernel, () -> value);
             }
-            assertEquals(2, lane.dispatchGrouped(kernel));
+            lane.dispatch();
+            assertEquals(2, lane.batches(LIVE));
             assertTrue(started.await(3, TimeUnit.SECONDS));
             lane.expire(22);
             var state = lane.status();
@@ -141,7 +229,7 @@ public class PredictionLaneTest {
             for (int index : List.of(1, 2, 3, 4, 5, 6)) {
                 lane.offer(index, 1, area(index < 5 ? 1 : 2), 100, kernel, () -> index);
             }
-            lane.dispatchGrouped(kernel);
+            lane.dispatch();
             assertTrue(done.await(5, TimeUnit.SECONDS));
             assertEquals(List.of(1, 5, 2, 6, 3, 4), order);
         }
@@ -163,7 +251,8 @@ public class PredictionLaneTest {
             assertTrue(started.await(3, TimeUnit.SECONDS));
             var head = lane.offer(1, 1, area(1), 100, kernel, () -> 1);
             lane.offer(2, 1, area(1), 100, kernel, () -> 2);
-            assertEquals(1, lane.dispatchGrouped(kernel));
+            lane.dispatch();
+            assertEquals(1, lane.batches(LIVE));
             lane.offer(3, 1, area(2), 100, kernel, () -> 3);
             lane.dispatch();
             assertTrue(lane.retire(1, head));
@@ -188,7 +277,8 @@ public class PredictionLaneTest {
                 int value = index;
                 lane.offer(index, 1, area(1), 100, kernel, () -> value);
             }
-            assertEquals(2, lane.dispatchGrouped(kernel));
+            lane.dispatch();
+            assertEquals(2, lane.batches(LIVE));
             assertTrue(started.await(3, TimeUnit.SECONDS));
             lane.close();
             assertEquals(1, lane.status().held());
@@ -248,7 +338,7 @@ public class PredictionLaneTest {
             assertFalse(lane.retain(1, job, 61));
         }
     }
-    private static Priority area(int chunk) { return new Priority(new Area("test", chunk, 0), 21, 0, chunk); }
+    private static Priority area(int chunk) { return new Priority(new Area("test", chunk, 0), 21, 0, chunk, LIVE); }
     private static int hold(CountDownLatch entered, CountDownLatch gate) {
         entered.countDown();
         try {

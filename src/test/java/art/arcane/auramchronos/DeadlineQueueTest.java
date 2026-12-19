@@ -50,7 +50,7 @@ public class DeadlineQueueTest {
         assertTrue(queue.schedule(2, 17, near));
         var copies = new ArrayList<Double>();
         try (var lane = new PredictionLane(new Limits(1, 1, 100, 2, 2, Long.MAX_VALUE), 2)) {
-            lane.admitDue(queue.endTick(16, ignored -> fail()), Function.identity(), (notice, priority) ->
+            lane.collectDue(queue.endTick(16, ignored -> fail()), Function.identity(), (notice, priority) ->
                     lane.offer(notice.area(), 16, priority, 100, value -> value, () -> {
                         copies.add(priority.distance());
                         return priority.distance();

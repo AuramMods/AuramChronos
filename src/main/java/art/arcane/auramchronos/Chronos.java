@@ -324,11 +324,11 @@ public final class Chronos {
         if (runtime == null || runtime.server != event.getServer() || event.phase != TickEvent.Phase.END) return;
         int now = runtime.server.getTickCount();
         if (runtime.ground != null) runtime.ground.expire(now);
-        if (runtime.forage != null) runtime.forage.prepare(now);
-        if (runtime.routes != null) runtime.routes.prepare(now);
-        runtime.forecasts.dispatch(runtime.lane, now);
         runtime.pending.values().removeIf(job -> job.deadline() < now);
         runtime.lane.expire(now);
+        runtime.forecasts.prepare(runtime.lane, now);
+        if (runtime.forage != null) runtime.forage.prepare(now);
+        if (runtime.routes != null) runtime.routes.prepare(now);
         runtime.lane.dispatch();
     }
 
@@ -490,9 +490,8 @@ public final class Chronos {
         String reason = "native";
         PredictionLane.Timing timing = null;
         if (site == Site.FORAGE && mode(site) != Mode.OBSERVE && catalog.active(entry)) {
-            if (forage == null) forage = new ForageOrders(lane, items, workers > 0);
-            var outcome = forage.sort(new SensorBinding.View(observer, candidates, comparator), server.getTickCount(),
-                    mode(site) == Mode.SHADOW, nativeSort);
+            if (forage == null) forage = new ForageOrders(lane, items, mode(site) == Mode.SHADOW);
+            var outcome = forage.sort(new SensorBinding.View(observer, candidates, comparator), server.getTickCount(), nativeSort);
             reason = outcome.reason();
             timing = outcome.timing();
             if (!outcome.applied()) nativeSort.call(candidates, comparator);
