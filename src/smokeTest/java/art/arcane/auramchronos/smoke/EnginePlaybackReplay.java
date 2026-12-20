@@ -30,11 +30,12 @@ final class EnginePlaybackReplay {
         else stops++;
     }
 
-    void before(ServerLevel world, int turn) {
+    void before(ServerLevel world, int turn, EngineWitness witness) {
         if (turn == 1) {
             world.setBlockAndUpdate(POS, Blocks.AIR.defaultBlockState());
             world.setBlockAndUpdate(POS, Blocks.JUKEBOX.defaultBlockState());
             deck = (JukeboxBlockEntity) world.getBlockEntity(POS);
+            witness.watch(deck, this, "idle", "playback", "stop", "restart", "eject", "save");
             visits = bodies = pulses = stops = 0;
         }
         if (turn == 4 || turn == 300) deck.setItem(0, new ItemStack(Items.MUSIC_DISC_13));

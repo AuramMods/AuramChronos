@@ -31,6 +31,12 @@ abstract class ChronosLevelProbe {
     @WrapOperation(method = "tick", at = @At(value = "INVOKE",
             target = "Lnet/minecraft/server/level/ServerLevel;tickBlockEntities()V"))
     private void chronosSmoke$machines(ServerLevel world, Operation<Void> original) {
-        ChronosLab.measure(world, Stage.MACHINES, original, world);
+        var replay = ChronosLab.engine();
+        if (replay != null) replay.editor(world, true);
+        try {
+            ChronosLab.measure(world, Stage.MACHINES, original, world);
+        } finally {
+            if (replay != null) replay.editor(world, false);
+        }
     }
 }

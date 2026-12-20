@@ -62,4 +62,17 @@ public class MachinesTest {
         assertTrue(catalog.rejected().get(block("demo:first")).contains("cycle"));
         assertTrue(catalog.rejected().get(block("demo:future")).contains("schema"));
     }
+
+    @Test public void sharedVariantsAreExactIndependentKeys() {
+        var builder = new Machines();
+        var keys = java.util.List.of(block("demo:oak"), block("demo:birch"));
+        builder.variants(SCHEMA, keys, AUTHORED, FAMILY, new Storage(BASIC));
+        var catalog = builder.resolve(1);
+        assertEquals(Set.copyOf(keys), catalog.ports().keySet());
+        for (var port : catalog.ports().values()) {
+            assertSame(FAMILY, port.family());
+            assertNull(port.transition(new long[1]));
+            assertEquals(Interval.Rest.UNTIL_INPUT, port.transition(new int[1]));
+        }
+    }
 }

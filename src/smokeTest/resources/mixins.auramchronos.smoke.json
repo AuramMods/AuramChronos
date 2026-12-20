@@ -26,6 +26,8 @@
     "ChronosKitchenProbe",
     "ChronosStandProbe",
     "ChronosPlaybackProbe",
+    "ChronosEditorProbe",
+    "ChronosBellProbe",
     "ChronosShulkerProbe",
     "ChronosContactProbe",
     "ChronosIntakeProbe",

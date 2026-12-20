@@ -83,6 +83,15 @@ public final class Machines {
         variant(schema, key, null, source, family, family.minimum(), fields);
     }
 
+    public <Live, State, Action> void variants(int schema, Iterable<Key> keys, Source source,
+                                               Family<State, Action> family, Fields<Live, State, Action> fields) {
+        Key parent = null;
+        for (var key : keys) {
+            variant(schema, key, parent, source, family, family.minimum(), fields);
+            if (parent == null) parent = key;
+        }
+    }
+
     public <Live, State, Action> void variant(int schema, Key key, Key parent, Source source,
             Family<State, Action> family, Traits extra, Fields<Live, State, Action> fields) {
         var declaration = new Declaration<>(schema, key, parent, source, family, extra, fields);

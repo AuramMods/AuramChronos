@@ -28,6 +28,8 @@ public final class EngineReplay {
     private final List<String> active = new ArrayList<>();
     private final EngineCookingReplay cooking = new EngineCookingReplay();
     private final EnginePlaybackReplay playback = new EnginePlaybackReplay();
+    private final EngineTransientReplay transients = new EngineTransientReplay();
+    private final EngineWitness witness = new EngineWitness();
     private final EngineTransferReplay transfers = new EngineTransferReplay();
     private final EngineEventReplay events = new EngineEventReplay();
     private final EngineThermalReplay thermal = net.minecraftforge.fml.ModList.get().isLoaded("thermal_expansion") ? new EngineThermalReplay() : null;
@@ -58,11 +60,23 @@ public final class EngineReplay {
     public static void music(BlockEntity machine, boolean pulse) {
         var trial = ChronosLab.engine();
         if (trial != null) trial.playback.event(machine, pulse);
+        effect(machine, pulse ? "pulse" : "stop");
+    }
+
+    public static void bellSearch(BlockPos pos) {
+        var trial = ChronosLab.engine();
+        if (trial != null) trial.transients.search(pos, trial.witness);
+    }
+
+    public static void effect(BlockEntity machine, String name) {
+        var trial = ChronosLab.engine();
+        if (trial != null) trial.witness.effect(machine, name);
     }
 
     public static void visit(BlockEntity machine, boolean body) {
         var trial = ChronosLab.engine();
         if (trial == null) return;
+        trial.witness.visit(machine, body);
         trial.cooking.visit(machine, body);
         trial.playback.visit(machine, body);
         trial.transfers.visit(machine, body);
@@ -103,6 +117,7 @@ public final class EngineReplay {
             if (!batches.ready(world)) return;
             if (world.getGameTime() % 40 != 0) return;
             MachineEngine.enable(world, enabled);
+            witness.begin(enabled);
             world.setDayTime(6000);
             world.setWeatherParameters(10000, 0, false, false);
             world.setBlockAndUpdate(BOX, Blocks.AIR.defaultBlockState());
@@ -121,7 +136,8 @@ public final class EngineReplay {
         batches.before(world, turn);
         NoTicker.before(world, turn, enabled);
         cooking.before(world, turn);
-        playback.before(world, turn);
+        playback.before(world, turn, witness);
+        transients.before(world, turn, witness);
         transfers.before(world, turn);
         events.before(world, turn, enabled);
         if (thermal != null) thermal.before(world, turn);
@@ -141,11 +157,16 @@ public final class EngineReplay {
         if (started && world == world.getServer().overworld()) entities.before(world, turn, enabled);
     }
 
+    public void editor(ServerLevel world, boolean present) {
+        if (started) transients.editor(world, present);
+    }
+
     void after(ServerLevel world) throws IOException {
         if (!started) return;
         batches.after(world, turn, enabled);
         cooking.after(turn, enabled);
         playback.after(turn, enabled);
+        transients.after(turn, enabled);
         transfers.after(world, turn, enabled);
         events.after(world, turn, enabled);
         if (thermal != null) thermal.after(turn, enabled);
@@ -166,11 +187,12 @@ public final class EngineReplay {
         if (turn != 404) return;
         if (PotionUtils.getPotion(stand.getItem(0)) != Potions.AWKWARD) throw new AssertionError("Missing brew: " + stand.saveWithoutMetadata());
         String result = "engine=" + enabled + " bound=" + bound + " body=" + nativeCalls + " idle=" + idleVisits
-                + " lid=" + lidVisits + " daylight=" + signalVisits + cooking.counts() + transfers.counts() + playback.counts()
+                + " lid=" + lidVisits + " daylight=" + signalVisits + cooking.counts() + transfers.counts() + playback.counts() + transients.counts()
                 + (thermal == null ? "" : thermal.counts()) + (kitchen == null ? "" : kitchen.counts())
                 + (alias == null ? "" : alias.counts())
                 + (grid == null ? "" : grid.counts())
                 + " " + MachineEngine.status(world) + "\n";
+        witness.end();
         Files.writeString(Path.of("engine-visits.txt"), result, java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.APPEND);
         if (!enabled) {
             if (bound != 404 || nativeCalls != 404 || lidVisits != 404 || signalVisits != 404) throw new AssertionError(result);
@@ -184,6 +206,7 @@ public final class EngineReplay {
         }
         if (bound > 6 || nativeCalls != 1 || idleVisits > 3 || lidVisits > 45 || signalVisits > 25) throw new AssertionError(result);
         EngineInventory.capture(world);
+        witness.write();
         ChronosLab.checkpointEngine(world);
     }
 }

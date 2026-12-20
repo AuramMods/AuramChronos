@@ -2,6 +2,7 @@ package art.arcane.auramchronos.api;
 
 import art.arcane.auramchronos.MachineEngine;
 import net.minecraft.core.BlockPos;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
@@ -29,6 +30,14 @@ public final class Inputs {
     }
     public static void watch(BlockEntity machine, Interval.Handle handle) { ((MachineEngine.Input) machine).auramchronos$watch(handle); }
     public static void watch(Level world, BlockPos pos, Interval.Handle handle) { MachineEngine.watch(world, pos, handle); }
+    public static void watchPosition(Entity entity, Interval.Handle handle) {
+        ((PositionSource) entity).auramchronos$watchPosition(handle);
+    }
+
+    public interface PositionSource {
+        void auramchronos$watchPosition(Interval.Handle handle);
+        void auramchronos$positionChanged();
+    }
 
     public static final class Changes {
         private final Set<Interval.Handle> subscribers = new LinkedHashSet<>();

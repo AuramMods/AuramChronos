@@ -1,6 +1,7 @@
 import art.arcane.auramchronos.api.Interval;
 import art.arcane.auramchronos.api.Evolution;
 import art.arcane.auramchronos.api.Machines;
+import java.util.List;
 import java.util.Set;
 
 import static art.arcane.auramchronos.api.Operations.*;
@@ -47,9 +48,8 @@ public final class Press {
     }
 
     public static void register(Machines machines) {
-        machines.register(SCHEMA, Machines.block("example:press"), Machines.Source.AUTHORED, PRESS, new Fields());
-        machines.variant(SCHEMA, Machines.block("example:steel_press"), Machines.block("example:press"),
-                Machines.Source.AUTHORED, PRESS, TRAITS, new Fields());
+        machines.variants(SCHEMA, List.of(Machines.block("example:press"), Machines.block("example:steel_press")),
+                Machines.Source.AUTHORED, PRESS, new Fields());
     }
 
     public static void main(String[] args) {

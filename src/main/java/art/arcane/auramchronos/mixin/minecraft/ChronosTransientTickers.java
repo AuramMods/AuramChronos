@@ -1,0 +1,28 @@
+package art.arcane.auramchronos.mixin.minecraft;
+
+import art.arcane.auramchronos.api.Inputs;
+import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.BellBlock;
+import net.minecraft.world.level.block.CeilingHangingSignBlock;
+import net.minecraft.world.level.block.SignBlock;
+import net.minecraft.world.level.block.WallHangingSignBlock;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.entity.BlockEntityTicker;
+import net.minecraft.world.level.block.entity.BlockEntityType;
+import net.minecraft.world.level.block.state.BlockState;
+import org.spongepowered.asm.mixin.Mixin;
+
+@Mixin(value = {SignBlock.class, CeilingHangingSignBlock.class, WallHangingSignBlock.class, BellBlock.class}, priority = 1100)
+abstract class ChronosTransientTickers {
+    @WrapMethod(method = "getTicker")
+    private <Live extends BlockEntity> BlockEntityTicker<Live> auramchronos$factory(Level world, BlockState state,
+            BlockEntityType<Live> type, Operation<BlockEntityTicker<Live>> original) {
+        var ticker = original.call(world, state, type);
+        if (ticker == null || world.isClientSide || !ticker.getClass().isHidden()) return ticker;
+        var factory = ticker.getClass().getNestHost();
+        return factory == SignBlock.class || factory == CeilingHangingSignBlock.class
+                || factory == WallHangingSignBlock.class || factory == BellBlock.class ? Inputs.adapt(ticker) : ticker;
+    }
+}
