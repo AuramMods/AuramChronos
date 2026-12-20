@@ -1,6 +1,8 @@
 package art.arcane.auramchronos.smoke.mixin;
 
+import art.arcane.auramchronos.smoke.ChronosLab;
 import art.arcane.auramchronos.smoke.ChronosWorkshop;
+import art.arcane.auramchronos.smoke.EngineReplay;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.ShulkerBoxBlockEntity;
@@ -15,5 +17,17 @@ abstract class ChronosShulkerProbe {
     @Inject(method = "tick", at = @At("HEAD"))
     private static void chronosSmoke$entered(Level world, BlockPos pos, BlockState state, ShulkerBoxBlockEntity box, CallbackInfo info) {
         ChronosWorkshop.entered(box);
+        EngineReplay.visit(box, true);
+    }
+
+    @Inject(method = "moveCollidedEntities", at = @At("HEAD"))
+    private void chronosSmoke$sweep(CallbackInfo info) {
+        EngineReplay.effect((ShulkerBoxBlockEntity) (Object) this, "sweep");
+    }
+
+    @Inject(method = "doNeighborUpdates", at = @At("HEAD"))
+    private static void chronosSmoke$neighbors(Level world, BlockPos pos, BlockState state, CallbackInfo info) {
+        if (world instanceof net.minecraft.server.level.ServerLevel && ChronosLab.engine() != null)
+            EngineReplay.effect(world.getBlockEntity(pos), "neighbors");
     }
 }

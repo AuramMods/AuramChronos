@@ -11,8 +11,6 @@ import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.BrewingStandBlockEntity;
-import net.minecraft.world.level.block.entity.ShulkerBoxBlockEntity;
-import net.minecraft.world.level.block.DaylightDetectorBlock;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -22,8 +20,7 @@ import java.util.List;
 
 public final class EngineReplay {
     private static final BlockPos BASE = new BlockPos(325, 225, 8);
-    private static final BlockPos LIGHT = BASE.south(3);
-    private static final BlockPos BOX = BASE.north(3);
+    private final EngineLidReplay lids = new EngineLidReplay();
     private final List<String> reference = new ArrayList<>();
     private final List<String> active = new ArrayList<>();
     private final EngineCookingReplay cooking = new EngineCookingReplay();
@@ -41,10 +38,6 @@ public final class EngineReplay {
     private final EngineBatchReplay batches;
     private final EngineEntityReplay entities = new EngineEntityReplay();
     private BrewingStandBlockEntity stand, interrupted, idle;
-    private ShulkerBoxBlockEntity box;
-    private BlockEntity detector;
-    private final List<String> motion = new ArrayList<>();
-    private int lidVisits, signalVisits;
     private boolean started;
     private int turn, bound, nativeCalls, idleVisits;
     private boolean enabled;
@@ -91,8 +84,6 @@ public final class EngineReplay {
             else trial.bound++;
         }
         if (machine == trial.idle && !body) trial.idleVisits++;
-        if (machine == trial.box && !body) trial.lidVisits++;
-        if (machine == trial.detector && !body) trial.signalVisits++;
     }
 
     private BrewingStandBlockEntity place(ServerLevel world, BlockPos pos, boolean filled) {
@@ -122,16 +113,10 @@ public final class EngineReplay {
             witness.begin(enabled);
             world.setDayTime(6000);
             world.setWeatherParameters(10000, 0, false, false);
-            world.setBlockAndUpdate(BOX, Blocks.AIR.defaultBlockState());
-            world.setBlockAndUpdate(BOX, Blocks.BLUE_SHULKER_BOX.defaultBlockState());
-            box = (ShulkerBoxBlockEntity) world.getBlockEntity(BOX);
-            world.setBlockAndUpdate(LIGHT, Blocks.AIR.defaultBlockState());
-            world.setBlockAndUpdate(LIGHT, Blocks.DAYLIGHT_DETECTOR.defaultBlockState());
-            detector = world.getBlockEntity(LIGHT);
             stand = place(world, BASE, true);
             interrupted = place(world, BASE.east(), true);
             idle = place(world, BASE.west(), false);
-            bound = nativeCalls = idleVisits = lidVisits = signalVisits = 0;
+            bound = nativeCalls = idleVisits = 0;
         }
         started = true;
         turn++;
@@ -148,9 +133,7 @@ public final class EngineReplay {
         if (kitchen != null) kitchen.before(world, turn);
         if (alias != null) alias.before(world, turn, enabled);
         if (grid != null) grid.before(world, turn, enabled);
-        if (turn == 3 || turn == 80) box.triggerEvent(1, 1);
-        if (turn == 33 || turn == 85) box.triggerEvent(1, 0);
-        if (turn == 195) world.setDayTime(18000);
+        lids.before(world, turn, witness);
         if (turn == 101) interrupted.getItem(3).shrink(1);
         if (turn == 150) interrupted.setItem(3, new ItemStack(Items.NETHER_WART));
         if (turn == 200) PotionUtils.setPotion(interrupted.getItem(0), Potions.EMPTY);
@@ -179,11 +162,7 @@ public final class EngineReplay {
         if (kitchen != null) kitchen.after(turn, enabled);
         if (alias != null) alias.after(turn, enabled);
         if (grid != null) grid.after(world, turn, enabled);
-        var row = box.getAnimationStatus() + ":" + box.getProgress(0) + ":" + box.getProgress(1)
-                + ":" + world.getBlockState(LIGHT).getValue(DaylightDetectorBlock.POWER);
-        if (!enabled) motion.add(row);
-        else if (!motion.get(turn - 1).equals(row)) throw new AssertionError("Lid/light at " + turn + ": "
-                + motion.get(turn - 1) + " vs " + row);
+        lids.after(world, turn, enabled);
         if (turn == 1 || turn == 100 || turn == 101 || turn == 150 || turn == 199 || turn == 200
                 || turn == 300 || turn == 400 || turn == 401 || turn == 404) {
             var state = turn + ":" + stand.saveWithoutMetadata() + ":" + interrupted.saveWithoutMetadata()
@@ -193,7 +172,7 @@ public final class EngineReplay {
         if (turn != 404) return;
         if (PotionUtils.getPotion(stand.getItem(0)) != Potions.AWKWARD) throw new AssertionError("Missing brew: " + stand.saveWithoutMetadata());
         String result = "engine=" + enabled + " bound=" + bound + " body=" + nativeCalls + " idle=" + idleVisits
-                + " lid=" + lidVisits + " daylight=" + signalVisits + cooking.counts() + transfers.counts() + playback.counts() + transients.counts()
+                + lids.counts() + cooking.counts() + transfers.counts() + playback.counts() + transients.counts()
                 + (thermal == null ? "" : thermal.counts()) + (kitchen == null ? "" : kitchen.counts())
                 + (alias == null ? "" : alias.counts())
                 + (grid == null ? "" : grid.counts())
@@ -201,7 +180,7 @@ public final class EngineReplay {
         witness.end();
         Files.writeString(Path.of("engine-visits.txt"), result, java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.APPEND);
         if (!enabled) {
-            if (bound != 404 || nativeCalls != 404 || lidVisits != 404 || signalVisits != 404) throw new AssertionError(result);
+            if (bound != 404 || nativeCalls != 404) throw new AssertionError(result);
             enabled = true;
             turn = 0;
             return;
@@ -210,7 +189,7 @@ public final class EngineReplay {
             if (!reference.get(index).equals(active.get(index))) throw new AssertionError("First differing brew: "
                     + reference.get(index) + " vs " + active.get(index));
         }
-        if (bound > 6 || nativeCalls != 1 || idleVisits > 3 || lidVisits > 45 || signalVisits > 25) throw new AssertionError(result);
+        if (bound > 6 || nativeCalls != 1 || idleVisits > 3) throw new AssertionError(result);
         EngineInventory.capture(world);
         witness.write();
         ChronosLab.checkpointEngine(world);

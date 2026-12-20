@@ -11,6 +11,7 @@ import net.minecraft.world.level.block.entity.DaylightDetectorBlockEntity;
 import net.minecraft.world.level.block.entity.ShulkerBoxBlockEntity;
 import net.minecraft.world.level.block.entity.ShulkerBoxBlockEntity.AnimationStatus;
 
+import java.util.ArrayList;
 import java.util.Set;
 
 import static art.arcane.auramchronos.api.Machines.Source.ADAPTED;
@@ -50,7 +51,7 @@ public final class VanillaMachines {
     }
 
     public record Lid(AnimationStatus status, float progress) {}
-    public record Motion(AnimationStatus status, float progress, boolean push, boolean notifyNeighbors) {}
+    public record Motion(AnimationStatus status, float progress, boolean push, LidPath path) {}
     public interface Box {
         Lid auramchronos$lid();
         Interval auramchronos$move(Motion motion);
@@ -58,15 +59,13 @@ public final class VanillaMachines {
 
     static Motion move(Lid lid) {
         return switch (lid.status) {
-            case CLOSED -> new Motion(AnimationStatus.CLOSED, 0, false, false);
-            case OPENED -> new Motion(AnimationStatus.OPENED, 1, false, false);
-            case OPENING -> {
-                float next = lid.progress + 0.1F;
-                yield new Motion(next >= 1 ? AnimationStatus.OPENED : lid.status, Math.min(next, 1), true, next >= 1);
-            }
-            case CLOSING -> {
-                float next = lid.progress - 0.1F;
-                yield new Motion(next <= 0 ? AnimationStatus.CLOSED : lid.status, Math.max(next, 0), false, next <= 0);
+            case CLOSED -> new Motion(lid.status, 0, false, null);
+            case OPENED -> new Motion(lid.status, 1, false, null);
+            case OPENING, CLOSING -> {
+                boolean opening = lid.status == AnimationStatus.OPENING;
+                var path = LidPath.from(lid.progress, opening);
+                var end = opening ? AnimationStatus.OPENED : AnimationStatus.CLOSED;
+                yield new Motion(path.end() == 1 ? end : lid.status, path.at(1), opening, path);
             }
         };
     }
@@ -74,7 +73,7 @@ public final class VanillaMachines {
     private static final Traits LID = new Traits(Clock.ELIGIBLE_CALL,
             Set.of(new Port("lid", Direction.BOTH, Scope.LOCAL), new Port("collisions", Direction.BOTH, Scope.NEIGHBOR)),
             Set.of("collision", "menu", "neighbors"), Set.of(Effect.WRITE_COUNTER, Effect.SIGNAL, Effect.EVENT),
-            Set.of(Wake.INPUT, Wake.REMOVE), Set.of(Stop.CALLBACK));
+            Set.of(Wake.INPUT, Wake.DEADLINE, Wake.REMOVE), Set.of(Stop.COMPLETION, Stop.CALLBACK));
     private static final Family<Lid, Motion> BOX = new Family<>("lid", Lid.class, Motion.class, LID, VanillaMachines::move);
 
     private static final class Shulker implements Machines.Fields<ShulkerBoxBlockEntity, Lid, Motion> {
@@ -111,12 +110,12 @@ public final class VanillaMachines {
         GameEvents.register(machines);
         machines.register(SCHEMA, block("minecraft:brewing_stand"), ADAPTED, STAND, new Stand());
         machines.register(SCHEMA, block("minecraft:daylight_detector"), ADAPTED, DAYLIGHT, new Detector());
-        var base = block("minecraft:shulker_box");
-        var box = new Shulker();
-        machines.register(SCHEMA, base, ADAPTED, BOX, box);
+        var boxes = new ArrayList<Key>();
+        boxes.add(block("minecraft:shulker_box"));
         for (var color : DyeColor.values()) {
             var id = BuiltInRegistries.BLOCK.getKey(ShulkerBoxBlock.getBlockByColor(color));
-            machines.variant(SCHEMA, block(id.toString()), base, ADAPTED, BOX, LID, box);
+            boxes.add(block(id.toString()));
         }
+        machines.variants(SCHEMA, boxes, ADAPTED, BOX, new Shulker());
     }
 }
