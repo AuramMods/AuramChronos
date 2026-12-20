@@ -9,9 +9,15 @@ public sealed interface Interval {
 
     record AtTime(long gameTime) implements Interval {}
 
-    record Waiting(LongConsumer timestamp) implements Interval {
-        public Waiting { Objects.requireNonNull(timestamp); }
+    record Waiting(LongConsumer timestamp, LongConsumer elapsed) implements Interval {
+        public Waiting(LongConsumer timestamp) { this(timestamp, ignored -> {}); }
+        public Waiting {
+            Objects.requireNonNull(timestamp);
+            Objects.requireNonNull(elapsed);
+        }
     }
+
+    static Interval untilChange(LongConsumer elapsed) { return new Waiting(ignored -> {}, elapsed); }
 
     interface Step { void apply(int from, int through); }
 

@@ -102,6 +102,7 @@ public final class VanillaMachines {
     }
 
     static void register(Machines machines) {
+        Playback.register(machines);
         Cooking.register(machines);
         Transfers.register(machines);
         GameEvents.register(machines);

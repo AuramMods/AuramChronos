@@ -10,6 +10,31 @@ import java.util.concurrent.atomic.AtomicInteger;
 import static org.junit.Assert.*;
 
 public class EventOrderTest {
+    @Test public void countersWithoutDeadlinesEarnOnlyEligibleTurnsAndSettleOnce() {
+        var order = new EventOrder<String>();
+        order.addAll(List.of("early", "silent", "late"));
+        var earned = new ArrayList<Long>();
+        var first = order.dispatch(chunk -> true, 10);
+        first.next();
+        first.next();
+        var handle = order.schedule(7, Interval.untilChange(earned::add));
+        first.forEachRemaining(ignored -> {});
+        for (int turn = 1; turn <= 100; turn++) {
+            boolean eligible = turn % 2 == 0;
+            order.dispatch(chunk -> eligible, 10 + turn).forEachRemaining(name -> assertNotEquals("silent", name));
+        }
+        assertTrue(earned.isEmpty());
+        var next = order.dispatch(chunk -> true, 1000);
+        assertEquals("early", next.next());
+        handle.observe();
+        handle.observe();
+        assertEquals(List.of(50L), earned);
+        assertEquals("late", next.next());
+        handle.invalidate();
+        assertEquals(List.of(50L, 1L), earned);
+        assertEquals(0L, order.counts().get("advancingChunks").longValue());
+    }
+
     @Test public void releaseCanWakePeersAtSameDeadlineAndInOtherChunks() {
         var order = new EventOrder<String>();
         order.addAll(List.of("source", "peer", "remote", "calendar", "second calendar"));

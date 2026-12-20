@@ -12,7 +12,8 @@ import java.util.ArrayList;
 import java.util.Comparator;
 
 final class EngineInventory {
-    private record Entry(String target, String type, String block, String base, String ticker) {}
+    private record Entry(String target, String type, String block, String base, String ticker,
+                         Integer states, Integer tickingStates, String tickingExample) {}
 
     static void capture(ServerLevel world) throws IOException {
         var entries = new ArrayList<Entry>();
@@ -21,14 +22,28 @@ final class EngineInventory {
             for (var block : ((ChronosTypeAccess) type).chronosSmoke$blocks()) {
                 if (block == null) continue;
                 var state = block.defaultBlockState();
+                String target = BuiltInRegistries.BLOCK.getKey(block).toString();
                 String ticker;
+                Integer states = null, ticking = null;
+                String example = null;
                 try {
                     ticker = state.getTicker(world, type) == null ? "none on default state" : "server ticker";
+                    if (target.startsWith("minecraft:") || id.startsWith("minecraft:")) {
+                        var variants = block.getStateDefinition().getPossibleStates();
+                        states = variants.size();
+                        int count = 0;
+                        for (var variant : variants) {
+                            if (variant.getTicker(world, type) == null) continue;
+                            count++;
+                            if (example == null) example = variant.toString();
+                        }
+                        ticking = count;
+                    }
                 } catch (RuntimeException | LinkageError failure) {
                     ticker = "unresolved: " + failure.getClass().getSimpleName();
                 }
-                entries.add(new Entry(BuiltInRegistries.BLOCK.getKey(block).toString(), id,
-                        block.getClass().getName(), block.getClass().getSuperclass().getName(), ticker));
+                entries.add(new Entry(target, id, block.getClass().getName(), block.getClass().getSuperclass().getName(),
+                        ticker, states, ticking, example));
             }
         }
         entries.sort(Comparator.comparing(Entry::type).thenComparing(Entry::target));

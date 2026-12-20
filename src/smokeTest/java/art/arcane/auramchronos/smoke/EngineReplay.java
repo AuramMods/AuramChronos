@@ -27,6 +27,7 @@ public final class EngineReplay {
     private final List<String> reference = new ArrayList<>();
     private final List<String> active = new ArrayList<>();
     private final EngineCookingReplay cooking = new EngineCookingReplay();
+    private final EnginePlaybackReplay playback = new EnginePlaybackReplay();
     private final EngineTransferReplay transfers = new EngineTransferReplay();
     private final EngineEventReplay events = new EngineEventReplay();
     private final EngineThermalReplay thermal = net.minecraftforge.fml.ModList.get().isLoaded("thermal_expansion") ? new EngineThermalReplay() : null;
@@ -54,10 +55,16 @@ public final class EngineReplay {
         world.getChunkAt(EngineTransferReplay.EDGE.east());
     }
 
+    public static void music(BlockEntity machine, boolean pulse) {
+        var trial = ChronosLab.engine();
+        if (trial != null) trial.playback.event(machine, pulse);
+    }
+
     public static void visit(BlockEntity machine, boolean body) {
         var trial = ChronosLab.engine();
         if (trial == null) return;
         trial.cooking.visit(machine, body);
+        trial.playback.visit(machine, body);
         trial.transfers.visit(machine, body);
         if (trial.thermal != null) trial.thermal.visit(machine, body);
         if (trial.kitchen != null) trial.kitchen.visit(machine, body);
@@ -114,6 +121,7 @@ public final class EngineReplay {
         batches.before(world, turn);
         NoTicker.before(world, turn, enabled);
         cooking.before(world, turn);
+        playback.before(world, turn);
         transfers.before(world, turn);
         events.before(world, turn, enabled);
         if (thermal != null) thermal.before(world, turn);
@@ -137,6 +145,7 @@ public final class EngineReplay {
         if (!started) return;
         batches.after(world, turn, enabled);
         cooking.after(turn, enabled);
+        playback.after(turn, enabled);
         transfers.after(world, turn, enabled);
         events.after(world, turn, enabled);
         if (thermal != null) thermal.after(turn, enabled);
@@ -157,7 +166,7 @@ public final class EngineReplay {
         if (turn != 404) return;
         if (PotionUtils.getPotion(stand.getItem(0)) != Potions.AWKWARD) throw new AssertionError("Missing brew: " + stand.saveWithoutMetadata());
         String result = "engine=" + enabled + " bound=" + bound + " body=" + nativeCalls + " idle=" + idleVisits
-                + " lid=" + lidVisits + " daylight=" + signalVisits + cooking.counts() + transfers.counts()
+                + " lid=" + lidVisits + " daylight=" + signalVisits + cooking.counts() + transfers.counts() + playback.counts()
                 + (thermal == null ? "" : thermal.counts()) + (kitchen == null ? "" : kitchen.counts())
                 + (alias == null ? "" : alias.counts())
                 + (grid == null ? "" : grid.counts())

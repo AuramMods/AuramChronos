@@ -52,6 +52,8 @@
     "compat.ChronosBrewingDisplay",
     "compat.ChronosBrewingSupply",
     "minecraft.ChronosStandTicker",
+    "minecraft.ChronosJukebox",
+    "minecraft.ChronosJukeboxTicker",
     "minecraft.ChronosShulker",
     "minecraft.ChronosShulkerTicker",
     "minecraft.ChronosCampfire",

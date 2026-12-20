@@ -124,7 +124,9 @@ class EventOrder<Entry> extends AbstractList<Entry> {
             if (through <= applied) return;
             long timestamp = through == clock.time ? clock.gameTime : clock.previousTime;
             if (wait != null) {
+                long turns = through - applied;
                 applied = through;
+                wait.elapsed().accept(turns);
                 wait.timestamp().accept(timestamp);
                 return;
             }
