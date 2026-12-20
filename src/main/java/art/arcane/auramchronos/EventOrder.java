@@ -32,6 +32,11 @@ class EventOrder<Entry> extends AbstractList<Entry> {
         void cancel();
     }
 
+    interface Listener {
+        void projected(int elapsed, boolean worker);
+        void released(String cause, int services);
+    }
+
     Attempt prepare(Entry entry, Interval.Handle handle, Evolution<?, ?> evolution, int from, int through) {
         return null;
     }
@@ -55,6 +60,8 @@ class EventOrder<Entry> extends AbstractList<Entry> {
         private Interval.Waiting wait;
         private List<Runnable> cleanup;
         private Runnable effect;
+        private Listener listener;
+        private int services;
         private boolean pending = true;
 
         Ticket(long chunk, Interval interval) {
@@ -132,9 +139,12 @@ class EventOrder<Entry> extends AbstractList<Entry> {
             if (answer != null) ((Evolution<?, ?>) model.advance()).accept(answer);
             else model.advance().apply(end - turns, end);
             model.timestamp().accept(timestamp);
+            if (listener != null) listener.projected(turns, answer != null);
         }
 
-        @Override public void invalidate() {
+        @Override public void invalidate() { invalidate("input"); }
+
+        void invalidate(String cause) {
             if (!pending) return;
             observe();
             if (!pending) return;
@@ -151,11 +161,12 @@ class EventOrder<Entry> extends AbstractList<Entry> {
                 bucket.remove(this);
                 if (bucket.isEmpty()) calendar.remove(due);
             }
-            release();
+            release(cause);
         }
 
-        void release() {
+        void release(String cause) {
             pending = false;
+            if (listener != null) listener.released(cause, services);
             if (attempt != null) attempt.cancel();
             attempt = null;
             model = null;
@@ -209,12 +220,14 @@ class EventOrder<Entry> extends AbstractList<Entry> {
 
     private void resume(Slot<Entry> slot) {
         var ticket = scheduled.get(slot);
-        if (ticket != null) ticket.invalidate();
+        if (ticket != null) ticket.invalidate("removed");
     }
 
     void reset() {
-        for (var ticket : List.copyOf(scheduled.values())) ticket.invalidate();
+        for (var ticket : List.copyOf(scheduled.values())) ticket.invalidate("reset");
     }
+
+    void listen(Listener listener) { scheduled.get(current).listener = listener; }
 
     Entry current() { return current == null ? null : current.value(); }
 
@@ -243,7 +256,7 @@ class EventOrder<Entry> extends AbstractList<Entry> {
             if (due == null) continue;
             for (var ticket : due) {
                 ticket.observe();
-                ticket.release();
+                ticket.release("deadline");
                 transitions++;
             }
             if (clock.empty()) clocks.remove();
@@ -263,7 +276,7 @@ class EventOrder<Entry> extends AbstractList<Entry> {
         while (!calendar.isEmpty() && (discontinuity || calendar.firstKey() <= gameTime)) {
             var bucket = calendar.pollFirstEntry().getValue();
             for (var ticket : bucket) {
-                ticket.release();
+                ticket.release(discontinuity ? "clock-change" : "game-time");
                 transitions++;
             }
         }
@@ -289,6 +302,7 @@ class EventOrder<Entry> extends AbstractList<Entry> {
                     current = null;
                     if (service.clock.authorizedPass == pass) {
                         effects++;
+                        if (service.listener != null) service.services++;
                         service.effect.run();
                     }
                 }

@@ -20,6 +20,7 @@
     "ChronosOrderProbe",
     "ChronosDetectorProbe",
     "ChronosTickerAccess",
+    "ChronosTypeAccess",
     "ChronosCampfireProbe",
     "ChronosOvenProbe",
     "ChronosThermalProbe",

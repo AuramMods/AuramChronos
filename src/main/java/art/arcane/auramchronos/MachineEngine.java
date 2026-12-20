@@ -64,10 +64,16 @@ public final class MachineEngine extends EventOrder<TickingBlockEntity> {
         final Machines definitions = new Machines();
         final EntityModels entities = INSTALLED ? new EntityModels(definitions) : null;
         MachineNetwork network = new MachineNetwork();
+        final Set<String> disabled = new HashSet<>();
         final boolean authored;
         Machines.Catalog catalog;
         boolean enabled = true;
+        Chronos.Settings settings;
         long mode;
+
+        boolean allows(Machines.Port<?, ?, ?> port) {
+            return enabled && port != null && !disabled.contains(port.family().name());
+        }
 
         Session() {
             if (INSTALLED) VanillaMachines.register(definitions);
@@ -93,16 +99,48 @@ public final class MachineEngine extends EventOrder<TickingBlockEntity> {
         return session == null ? null : session.entities;
     }
 
+    static Machines.Catalog catalog(MinecraftServer server) { return servers.get(server).catalog; }
+
+    static EngineTrace trace(Level world) {
+        if (world == null) return null;
+        var runtime = Chronos.owner(world.getServer());
+        return runtime == null ? null : runtime.trace;
+    }
+
     static boolean active(MinecraftServer server, Operations.Bound<?, ?, ?> operation) {
         var session = servers.get(server);
         if (session == null || !session.enabled) return false;
         var port = session.catalog.ports().get(operation.key());
-        return port != null && port.fields() instanceof Machines.Product<?, ?, ?> product && product.operation() == operation;
+        return session.allows(port) && port.fields() instanceof Machines.Product<?, ?, ?> product && product.operation() == operation;
+    }
+
+    static Map<String, Boolean> families(MinecraftServer server) {
+        var session = servers.get(server);
+        var families = new java.util.TreeMap<String, Boolean>();
+        if (session != null) session.catalog.ports().values().forEach(port -> {
+            if (port.source() != Machines.Source.TOPOLOGY) {
+                String name = port.family().name();
+                families.put(name, !session.disabled.contains(name));
+            }
+        });
+        return families;
+    }
+
+    static boolean family(MinecraftServer server, String name, boolean enabled) {
+        var session = servers.get(server);
+        if (session == null || !families(server).containsKey(name)) return false;
+        if (session.disabled.contains(name) != enabled) return true;
+        session.mode++;
+        if (session.enabled) Chronos.configure(server, null, null, null, null);
+        if (enabled) session.disabled.remove(name);
+        else session.disabled.add(name);
+        return true;
     }
 
     @SubscribeEvent public static void starting(ServerAboutToStartEvent event) {
-        servers.put(event.getServer(), new Session());
-        if (INSTALLED) Chronos.engine(event.getServer(), true);
+        var session = new Session();
+        servers.put(event.getServer(), session);
+        if (INSTALLED) session.settings = Chronos.engine(event.getServer(), true, null);
     }
 
     @SubscribeEvent public static void stopped(ServerStoppedEvent event) {
@@ -120,14 +158,23 @@ public final class MachineEngine extends EventOrder<TickingBlockEntity> {
     }
 
     public static <Live extends BlockEntity> BlockEntityTicker<Live> bind(Level level, Live entity, BlockEntityTicker<Live> original) {
-        if (!(level instanceof ServerLevel serverLevel) || original != null && !(original instanceof Adapter<?>)) return original;
+        if (!INSTALLED || !(level instanceof ServerLevel serverLevel)) return original;
+        var trace = trace(level);
+        if (original != null && !(original instanceof Adapter<?>)) {
+            if (trace != null) trace.bound(entity, BuiltInRegistries.BLOCK.getKey(entity.getBlockState().getBlock()).toString(), "host ticker");
+            return original;
+        }
         var session = servers.get(serverLevel.getServer());
         if (session == null || original == null && !session.authored) return original;
         var engine = engine(level);
         var key = Machines.block(BuiltInRegistries.BLOCK.getKey(entity.getBlockState().getBlock()).toString());
         var port = session.catalog.ports().get(key);
         var source = original == null ? Machines.Source.AUTHORED : Machines.Source.ADAPTED;
-        if (port == null || port.source() != source || port.fields().type() != entity.getClass()) return original;
+        if (port == null || port.source() != source || port.fields().type() != entity.getClass()) {
+            if (trace != null && original != null) trace.bound(entity, key.target(), "no exact adapter");
+            return original;
+        }
+        if (trace != null) trace.bound(entity, key.target(), source.name());
         return (world, pos, state, target) -> {
             var current = session.catalog.ports().get(key);
             if (current == null || current.source() != source || current.fields().type() != target.getClass()) {
@@ -160,6 +207,7 @@ public final class MachineEngine extends EventOrder<TickingBlockEntity> {
         engine.session().network.counts(counts);
         var runtime = Chronos.owner(engine.world.getServer());
         if (runtime != null) {
+            counts.put("workers", (long) runtime.workers());
             runtime.production.counts().forEach((key, count) -> counts.put("production." + key, count));
             runtime.entityCounts(counts);
         }
@@ -173,7 +221,11 @@ public final class MachineEngine extends EventOrder<TickingBlockEntity> {
         var session = engine.session();
         if (session == null || !session.enabled) return false;
         var port = session.catalog.ports().get(key);
-        if (port == null || !(port.fields() instanceof Machines.Event<?, ?, ?>) || port.transition(input) == null) return false;
+        if (!session.allows(port) || !(port.fields() instanceof Machines.Event<?, ?, ?>)) return false;
+        boolean applied = port.transition(input) != null;
+        var trace = trace(level);
+        if (trace != null) trace.result(key, applied);
+        if (!applied) return false;
         engine.hosted.merge(key, 1L, Long::sum);
         return true;
     }
@@ -181,11 +233,12 @@ public final class MachineEngine extends EventOrder<TickingBlockEntity> {
     public static void enable(Level level, boolean enabled) {
         var engine = engine(level);
         if (engine != null) {
+            if (engine.session().enabled == enabled) return;
             engine.session().mode++;
             engine.session().enabled = enabled;
             engine.world.getServer().getAllLevels().forEach(MachineEngine::settle);
             engine.session().network = new MachineNetwork();
-            Chronos.engine(engine.world.getServer(), enabled);
+            engine.session().settings = Chronos.engine(engine.world.getServer(), enabled, engine.session().settings);
         }
     }
 
@@ -255,17 +308,21 @@ public final class MachineEngine extends EventOrder<TickingBlockEntity> {
     }
 
     private boolean transition(Machines.Port<?, ?, ?> port, BlockEntity entity, BlockPos pos, BlockState state) {
-        if (!session.enabled || !(current() instanceof MachineDispatch.Grouped wrapper)
+        if (!session.allows(port) || !(current() instanceof MachineDispatch.Grouped wrapper)
                 || wrapper.auramchronos$subject() != entity || entity.getLevel() != world || entity.isRemoved()
                 || world.getWorldBorder().getStatus() != BorderStatus.STATIONARY || sable && Plots.contains(world, pos)) return false;
         var machine = (Access) entity;
         var generation = session.catalog;
         var mode = session.mode;
+        var trace = trace(world);
+        long start = trace == null ? 0 : System.nanoTime();
         var interval = port.transition(entity);
+        var listener = trace == null ? null : trace.transition(entity, port, interval, session.network, start);
         if (interval == null) return port.source() == Machines.Source.AUTHORED;
         if (interval != Interval.Rest.NEXT_TURN && mode == session.mode && generation == session.catalog && !entity.isRemoved()
                 && wrapper.auramchronos$subject() == entity && entity.getBlockState() == state) {
             var handle = schedule(ChunkPos.asLong(pos), interval);
+            if (listener != null) listen(listener);
             machine.auramchronos$interval(handle);
             handle.onRelease(() -> {
                 if (machine.auramchronos$interval() == handle) machine.auramchronos$interval(null);

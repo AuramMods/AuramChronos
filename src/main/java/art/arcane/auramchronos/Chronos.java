@@ -193,6 +193,7 @@ public final class Chronos {
     private final ArrayList<Span> spans = new ArrayList<>();
     private final ArrayList<TickOrder.Park> parks = new ArrayList<>();
     private final int limit;
+    final EngineTrace trace;
     private long dropped;
     private int lifetime;
 
@@ -295,6 +296,7 @@ public final class Chronos {
         production = new MachineBatches(lane);
         workers = limits.workers();
         this.limit = Math.min(65536, Math.max(0, limit));
+        trace = entities != null && this.limit > 0 ? new EngineTrace(server, this.limit) : null;
         for (Site site : Site.values()) {
             modes.put(site, site.explicit() ? Mode.OFF : mode);
             stats.put(site, new Stats());
@@ -305,19 +307,25 @@ public final class Chronos {
         return start(server, mode, limit, PredictionLane.Limits.defaults(0));
     }
 
-    static void engine(MinecraftServer server, boolean enabled) {
+    record Settings(PredictionLane.Limits limits, int capture) {}
+
+    static Settings engine(MinecraftServer server, boolean enabled, Settings settings) {
         if (!enabled) {
+            var running = owner(server);
+            if (running != null) settings = new Settings(running.lane.limits(), running.limit);
             start(server, Mode.OFF, 0);
-            return;
+            return settings;
         }
         int count = Integer.getInteger("auramchronos.workers", Math.min(4, Runtime.getRuntime().availableProcessors() / 2));
-        var runtime = start(server, Mode.APPLY, Integer.getInteger("auramchronos.capture", 0),
-                PredictionLane.Limits.defaults(Math.max(0, Math.min(32, count))));
+        if (settings == null) settings = new Settings(PredictionLane.Limits.defaults(Math.max(0, Math.min(32, count))),
+                Integer.getInteger("auramchronos.capture", 0));
+        var runtime = start(server, Mode.APPLY, settings.capture(), settings.limits());
         runtime.modes.replaceAll((site, prior) -> switch (site) {
             case PRODUCTION, LIVING, FORAGE, GROUND -> Mode.APPLY;
             default -> Mode.OFF;
         });
         runtime.burst = true;
+        return settings;
     }
 
     public static Chronos start(MinecraftServer server, Mode mode, int limit, PredictionLane.Limits limits) {
@@ -369,6 +377,7 @@ public final class Chronos {
     }
 
     public boolean recording() { return spans.size() < limit; }
+    int workers() { return workers; }
 
     void entityCounts(Map<String, Long> counts) {
         for (var site : List.of(Site.FORAGE, Site.LIVING)) {
@@ -439,6 +448,7 @@ public final class Chronos {
                 "terrain", ground == null ? Map.of() : ground.snapshot()));
         if (poi != null) result.put("poi", poi.snapshot());
         if (MachineEngine.INSTALLED) result.put("production", production.counts());
+        if (trace != null) result.put("engine", trace.snapshot(MachineEngine.catalog(server)));
         if (forage != null) result.put("forage", forage.snapshot());
         if (perception != null) result.put("perception", perception.snapshot());
         if (capturing()) result.put("admissions", lane.admissions());
@@ -503,6 +513,10 @@ public final class Chronos {
 
     String status() {
         var budget = lane.status();
+        if (entities != null) return "Engine on • workers=" + workers + " jobs=" + budget.jobLimit()
+                + " queued/running/held=" + budget.queue() + "/" + budget.running() + "/" + budget.held()
+                + " bytes=" + budget.bytes() + " capture=" + limit + " spans=" + spans.size() + " dropped=" + dropped
+                + (trace == null ? "" : trace.status());
         var item = stats.get(mode(Site.FORAGE) == Mode.OFF ? Site.ITEMS : Site.FORAGE);
         return modes + " workers=" + workers + " jobs=" + budget.jobLimit() + " queued/running/held=" + budget.queue() + "/" + budget.running() + "/"
                 + budget.held() + " bytes=" + budget.bytes() + " expired=" + budget.expired() + " declined=" + budget.declined()
@@ -518,6 +532,7 @@ public final class Chronos {
 
     String inspect(String dimension, int chunkX, int chunkZ) {
         var found = new ArrayList<String>();
+        if (trace != null) trace.inspect(dimension, chunkX, chunkZ, found);
         if (ground != null) {
             String detail = ground.inspect(dimension, chunkX, chunkZ);
             if (detail != null) found.add(detail);
@@ -555,6 +570,7 @@ public final class Chronos {
             var outcome = orders.sort(new SensorBinding.View(observer, candidates, comparator), server.getTickCount(), nativeSort);
             reason = outcome.reason();
             timing = outcome.timing();
+            if (trace != null) trace.result(entry.key(), outcome.applied());
             if (!outcome.applied()) nativeSort.call(candidates, comparator);
             if (reason.equals("mismatch")) {
                 disable(site);

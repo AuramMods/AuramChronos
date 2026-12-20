@@ -24,9 +24,9 @@ import java.util.List;
 
 final class CookingReplay {
     public static final class Events {
-        private ItemStack denied;
-        private AbstractFurnaceBlockEntity nested;
-        private int cancellations, experience;
+        ItemStack denied;
+        AbstractFurnaceBlockEntity nested;
+        int cancellations, experience;
 
         @SubscribeEvent(priority = EventPriority.HIGHEST)
         public void denyFuel(FurnaceFuelBurnTimeEvent event) {

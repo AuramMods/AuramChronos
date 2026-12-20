@@ -3,6 +3,7 @@ package art.arcane.auramchronos;
 import art.arcane.auramchronos.api.PredictionLane;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.BoolArgumentType;
+import com.mojang.brigadier.arguments.StringArgumentType;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.network.chat.Component;
 import net.minecraftforge.event.RegisterCommandsEvent;
@@ -36,14 +37,6 @@ public final class ChronosCommands {
                     MachineEngine.enable(context.getSource().getLevel(), enabled);
                     return status(context.getSource());
                 })))
-                .then(literal("ground-burst").then(argument("enabled", BoolArgumentType.bool()).executes(context -> {
-                    burst(context.getSource().getServer(), BoolArgumentType.getBool(context, "enabled"));
-                    return status(context.getSource());
-                })))
-                .then(literal("ground-memo").then(argument("enabled", BoolArgumentType.bool()).executes(context -> {
-                    memo(context.getSource().getServer(), BoolArgumentType.getBool(context, "enabled"));
-                    return status(context.getSource());
-                })))
                 .then(literal("reset").executes(context -> change(context.getSource(), null, null, null, null)))
                 .then(literal("workers").then(argument("count", IntegerArgumentType.integer(0, 32)).executes(context ->
                         change(context.getSource(), null, null, limits -> limits.withWorkers(IntegerArgumentType.getInteger(context, "count")), null))))
@@ -55,6 +48,34 @@ public final class ChronosCommands {
                         .executes(context -> inspect(context.getSource(), IntegerArgumentType.getInteger(context, "x"),
                                 IntegerArgumentType.getInteger(context, "z"))))))
                 .then(literal("export").executes(context -> export(context.getSource())));
+        if (MachineEngine.INSTALLED) {
+            root.then(literal("off").executes(context -> {
+                MachineEngine.enable(context.getSource().getLevel(), false);
+                return status(context.getSource());
+            }));
+            root.then(literal("family").executes(context -> families(context.getSource()))
+                    .then(argument("name", StringArgumentType.word()).suggests((context, builder) ->
+                            net.minecraft.commands.SharedSuggestionProvider.suggest(MachineEngine.families(context.getSource().getServer()).keySet(), builder))
+                            .then(argument("enabled", BoolArgumentType.bool()).executes(context -> {
+                                var source = context.getSource();
+                                if (!MachineEngine.family(source.getServer(), StringArgumentType.getString(context, "name"),
+                                        BoolArgumentType.getBool(context, "enabled"))) {
+                                    source.sendFailure(Component.literal("Unknown family. Run /chronos family for exact names."));
+                                    return 0;
+                                }
+                                return families(source);
+                            }))));
+            event.getDispatcher().register(root);
+            return;
+        }
+        root.then(literal("ground-burst").then(argument("enabled", BoolArgumentType.bool()).executes(context -> {
+            burst(context.getSource().getServer(), BoolArgumentType.getBool(context, "enabled"));
+            return status(context.getSource());
+        })));
+        root.then(literal("ground-memo").then(argument("enabled", BoolArgumentType.bool()).executes(context -> {
+            memo(context.getSource().getServer(), BoolArgumentType.getBool(context, "enabled"));
+            return status(context.getSource());
+        })));
         for (Mode mode : Mode.values()) {
             var command = literal(mode.name().toLowerCase(Locale.ROOT)).executes(context -> change(context.getSource(), null, mode, null, null));
             for (Site site : Site.values()) {
@@ -77,15 +98,18 @@ public final class ChronosCommands {
     }
 
     private static int change(CommandSourceStack source, Site site, Mode mode, UnaryOperator<PredictionLane.Limits> adjust, Integer capture) {
-        if (site == null && mode == Mode.OFF && MachineEngine.INSTALLED)
-            MachineEngine.enable(source.getLevel(), false);
-        if (mode == null && owner(source.getServer()) == null) return reply(source, "Chronos is off. Select observe, shadow or apply first.");
+        if (mode == null && owner(source.getServer()) == null) return status(source);
         configure(source.getServer(), site, mode, adjust, capture);
         return status(source);
     }
 
+    private static int families(CommandSourceStack source) {
+        return reply(source, "Family settings: " + MachineEngine.families(source.getServer()));
+    }
+
     private static int status(CommandSourceStack source) {
         var runtime = owner(source.getServer());
+        if (MachineEngine.INSTALLED && runtime == null) return reply(source, "Engine off. /chronos engine true to resume.\n" + exportStatus);
         return reply(source, (runtime == null ? "Site experiments off. /chronos observe | shadow | apply [site]" : runtime.status())
                 + (MachineEngine.INSTALLED ? "\nEvents: " + MachineEngine.status(source.getLevel()) : "") + "\n" + exportStatus);
     }

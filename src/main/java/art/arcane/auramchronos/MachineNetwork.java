@@ -107,10 +107,12 @@ public final class MachineNetwork {
             publish(member);
             return;
         }
+        var previous = graph.node(member.endpoint);
+        graph.publish(member.endpoint, null, () -> {});
+        if (previous != null) links(member, previous.links(), Set.of());
         live.remove(owner);
         members.remove(member.endpoint);
         owners.remove(member.endpoint);
-        graph.publish(member.endpoint, null, () -> {});
     }
 
     private void signal(Member member) {
@@ -135,8 +137,14 @@ public final class MachineNetwork {
         var now = owner.getLevel().getGameTime();
         graph.changed(member.endpoint);
         demands++;
-        if (member.demandUntil < now) signal(member);
+        boolean raised = member.demandUntil < now;
+        if (raised) signal(member);
         member.demandUntil = now + 4;
+        if (raised) {
+            var trace = MachineEngine.trace(owner.getLevel());
+            if (trace != null) for (var link : member.links.keySet())
+                trace.edge(graph.generation(), member.endpoint, link, "demand", 256);
+        }
     }
 
     public void serviced(BlockEntity owner) {
@@ -218,7 +226,20 @@ public final class MachineNetwork {
 
     private void publish(Member member) {
         var node = new Node(member.resource, 0, member.links.keySet());
-        if (!node.equals(graph.node(member.endpoint))) graph.publish(member.endpoint, node, () -> {});
+        var previous = graph.node(member.endpoint);
+        if (node.equals(previous)) return;
+        graph.publish(member.endpoint, node, () -> {});
+        links(member, previous == null ? Set.of() : previous.links(), node.links());
+    }
+
+    private void links(Member member, Set<Link> oldLinks, Set<Link> newLinks) {
+        var owner = owners.get(member.endpoint);
+        var trace = MachineEngine.trace(owner.getLevel());
+        if (trace == null) return;
+        for (var link : oldLinks) if (!newLinks.contains(link))
+            trace.edge(graph.generation(), member.endpoint, link, "disconnect", 0);
+        for (var link : newLinks) if (!oldLinks.contains(link))
+            trace.edge(graph.generation(), member.endpoint, link, "connect", group(owner).priority());
     }
 
     private static <Key> void drop(Map<Key, Integer> counts, Key key) {

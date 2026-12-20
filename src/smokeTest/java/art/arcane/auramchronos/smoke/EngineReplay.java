@@ -174,8 +174,7 @@ public final class EngineReplay {
                     + reference.get(index) + " vs " + active.get(index));
         }
         if (bound > 6 || nativeCalls != 1 || idleVisits > 3 || lidVisits > 45 || signalVisits > 25) throw new AssertionError(result);
-        MachineEngine.enable(world, false);
-        Files.writeString(Path.of("chronos-pass.txt"), Files.readString(Path.of("engine-visits.txt")));
-        world.getServer().halt(false);
+        EngineInventory.capture(world);
+        ChronosLab.checkpointEngine(world);
     }
 }

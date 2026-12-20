@@ -1,4 +1,5 @@
 import art.arcane.auramchronos.api.Interval;
+import art.arcane.auramchronos.api.Evolution;
 import art.arcane.auramchronos.api.Machines;
 import java.util.Set;
 
@@ -28,7 +29,10 @@ public final class Press {
             live.consume(1);
             if (live.remaining == 0) live.products++;
             if (action.paidSteps == 1) return Interval.Rest.UNTIL_INPUT;
-            return Interval.after(action.paidSteps - 1, live::consume);
+            return new Evolution<>(read(live), Fields::advance, Input.class, 96, live::restore).until(action.paidSteps - 1);
+        }
+        static Input advance(Input anchor, int from, int through) {
+            return new Input(anchor.energy - 10 * through, anchor.remaining - through);
         }
     }
 
@@ -37,21 +41,28 @@ public final class Press {
         remaining -= steps;
     }
 
+    private void restore(Input state) {
+        energy = state.energy;
+        remaining = state.remaining;
+    }
+
     public static void register(Machines machines) {
         machines.register(SCHEMA, Machines.block("example:press"), Machines.Source.AUTHORED, PRESS, new Fields());
+        machines.variant(SCHEMA, Machines.block("example:steel_press"), Machines.block("example:press"),
+                Machines.Source.AUTHORED, PRESS, TRAITS, new Fields());
     }
 
     public static void main(String[] args) {
         var builder = new Machines();
         register(builder);
-        var port = builder.resolve(1).ports().get(Machines.block("example:press"));
+        var port = builder.resolve(1).ports().get(Machines.block("example:steel_press"));
         var press = new Press();
         var run = (Interval.Running) port.transition(press);
-        run.advance().accept(2);
+        run.advance().apply(0, 2);
         if (press.energy != 70 || press.remaining != 7) throw new AssertionError("before step 4");
-        run.advance().accept(1);
+        run.advance().apply(2, 3);
         if (press.energy != 60 || press.remaining != 6) throw new AssertionError("after step 4");
-        run.advance().accept(run.deadline() - 4);
+        run.advance().apply(3, run.deadline() - 1);
         if (press.products != 0 || press.remaining != 1) throw new AssertionError("early output");
         if (port.transition(press) != Interval.Rest.UNTIL_INPUT || press.products != 1 || press.energy != 0)
             throw new AssertionError("completion");

@@ -99,6 +99,7 @@ final class GroundEngine {
     private void record(Search search, int slot, Tile tile, Product product, String reason) {
         outcomes.computeIfAbsent(reason, ignored -> new long[1])[0]++;
         if (limit == 0) return;
+        if (runtime.trace != null) runtime.trace.result(operation.key(), reason.equals("applied") || reason.equals("lazy") || reason.equals("seam"));
         NavigationCensus.active().decision(reason);
         long job = product == null ? 0 : product.job;
         int index = uses.size() - 1;

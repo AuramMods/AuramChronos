@@ -13,6 +13,7 @@ import net.minecraft.world.level.block.CampfireBlock;
 import net.minecraft.world.level.block.entity.AbstractFurnaceBlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.CampfireBlockEntity;
+import net.minecraftforge.common.MinecraftForge;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -24,6 +25,8 @@ final class EngineCookingReplay {
     private final int[] visits = new int[8], bodies = new int[8];
     private AbstractFurnaceBlockEntity steady, nearly, smoker, blast, blocked, remainder;
     private CampfireBlockEntity fire, soul;
+    private CookingReplay.Events callbacks;
+    private int experience;
 
     private BlockEntity place(ServerLevel world, Block block, boolean lit) {
         var pos = new BlockPos(321 + machines.size(), 225, 2);
@@ -66,6 +69,10 @@ final class EngineCookingReplay {
             fire.placeFood(null, new ItemStack(Items.BEEF), 65);
             fire.placeFood(null, new ItemStack(Items.CHICKEN), 93);
             soul.placeFood(null, new ItemStack(Items.PORKCHOP), 120);
+            callbacks = new CookingReplay.Events();
+            callbacks.nested = blocked;
+            callbacks.denied = smoker.getItem(1);
+            MinecraftForge.EVENT_BUS.register(callbacks);
         }
         if (turn == 12 && nearly.saveWithoutMetadata().getInt("CookTime") != 181) throw new AssertionError("before step 12");
         if (turn == 23) blocked.getItem(2).shrink(1);
@@ -83,6 +90,12 @@ final class EngineCookingReplay {
     }
 
     void after(int turn, boolean enabled) {
+        if (turn == 1) {
+            MinecraftForge.EVENT_BUS.unregister(callbacks);
+            if (callbacks.cancellations != 1 || smoker.getItem(1).getCount() != 1
+                    || smoker.saveWithoutMetadata().getInt("BurnTime") != 0 || blocked.saveWithoutMetadata().getInt("BurnTime") != 298)
+                throw new AssertionError("Denied fuel or nested step: " + callbacks.cancellations + "/" + blocked.saveWithoutMetadata());
+        }
         if (turn == 12 || turn == 29 || turn == 30) {
             int expected = turn == 30 ? 0 : 170 + turn;
             if (nearly.saveWithoutMetadata().getInt("CookTime") != expected || nearly.getItem(2).getCount() != (turn == 30 ? 1 : 0))
@@ -108,6 +121,22 @@ final class EngineCookingReplay {
             }
         }
         if (turn != 404) return;
+        var state = nearly.saveWithoutMetadata();
+        var used = state.getCompound("RecipesUsed");
+        if (used.size() != 1) throw new AssertionError("Missing recipe: " + used);
+        used.putInt(used.getAllKeys().iterator().next(), 10);
+        nearly.load(state);
+        callbacks.experience = 0;
+        MinecraftForge.EVENT_BUS.register(callbacks);
+        try {
+            var payout = nearly.getBlockPos().above(enabled ? 70 : 60).getCenter();
+            var recipes = nearly.getRecipesToAwardAndPopExperience((ServerLevel) nearly.getLevel(), payout);
+            if (recipes.size() != 1 || callbacks.experience != 7 || enabled && experience != callbacks.experience)
+                throw new AssertionError("Recipe payout " + nearly.saveWithoutMetadata() + ": " + callbacks.experience + " vs 7");
+            experience = callbacks.experience;
+        } finally {
+            MinecraftForge.EVENT_BUS.unregister(callbacks);
+        }
         if (!steady.getItem(2).is(Items.IRON_INGOT) || !smoker.getItem(2).is(Items.COOKED_PORKCHOP)
                 || !blast.getItem(2).is(Items.IRON_INGOT) || !remainder.getItem(1).is(Items.WATER_BUCKET)
                 || !remainder.getItem(2).is(Items.SPONGE) || !fire.getItems().get(0).isEmpty() || !soul.getItems().get(0).isEmpty())
@@ -118,5 +147,6 @@ final class EngineCookingReplay {
         }
     }
 
-    String counts() { return " cooking=" + Arrays.toString(visits) + " original=" + Arrays.toString(bodies); }
+    String counts() { return " cooking=" + Arrays.toString(visits) + " original=" + Arrays.toString(bodies)
+            + " xp=" + experience + " denied=" + callbacks.cancellations; }
 }
