@@ -1,6 +1,7 @@
 package art.arcane.auramchronos;
 
 import art.arcane.auramchronos.api.Interval;
+import art.arcane.auramchronos.api.Evolution;
 
 import java.util.AbstractList;
 import java.util.ArrayList;
@@ -26,6 +27,15 @@ class EventOrder<Entry> extends AbstractList<Entry> {
     private long serial, pass, cursor = Long.MAX_VALUE, elapsed, transitions, visits, clockChecks, effects;
     private Slot<Entry> current;
 
+    interface Attempt {
+        Object take();
+        void cancel();
+    }
+
+    Attempt prepare(Entry entry, Interval.Handle handle, Evolution<?, ?> evolution, int from, int through) {
+        return null;
+    }
+
     private final class Clock {
         private long time, authorizedPass, previousTime, gameTime;
         private int waiting;
@@ -41,6 +51,7 @@ class EventOrder<Entry> extends AbstractList<Entry> {
         private final long due;
         private long applied;
         private Interval.Running model;
+        private Attempt attempt;
         private Interval.Waiting wait;
         private List<Runnable> cleanup;
         private Runnable effect;
@@ -74,6 +85,14 @@ class EventOrder<Entry> extends AbstractList<Entry> {
 
         @Override public boolean pending() { return pending; }
 
+        void prepareLastSpan() {
+            if (model.advance() instanceof Evolution<?, ?> evolution && due - 1 - applied > 1) {
+                int through = model.deadline() - 1;
+                int from = through - Math.toIntExact(due - 1 - applied);
+                attempt = prepare(slot.value(), this, evolution, from, through);
+            }
+        }
+
         @Override public void eachTurn(Runnable action) {
             if (!pending) return;
             if (model == null || effect != null) throw new IllegalStateException("Expected one running service");
@@ -105,7 +124,13 @@ class EventOrder<Entry> extends AbstractList<Entry> {
             int turns = Math.toIntExact(through - applied);
             applied = through;
             elapsed += turns;
-            model.advance().accept(turns);
+            int end = model.deadline() - Math.toIntExact(due - through);
+            var prepared = attempt;
+            attempt = null;
+            if (prepared != null && through != due - 1) prepared.cancel();
+            var answer = prepared != null && through == due - 1 ? prepared.take() : null;
+            if (answer != null) ((Evolution<?, ?>) model.advance()).accept(answer);
+            else model.advance().apply(end - turns, end);
             model.timestamp().accept(timestamp);
         }
 
@@ -131,6 +156,8 @@ class EventOrder<Entry> extends AbstractList<Entry> {
 
         void release() {
             pending = false;
+            if (attempt != null) attempt.cancel();
+            attempt = null;
             model = null;
             wait = null;
             scheduled.remove(slot);
@@ -211,6 +238,8 @@ class EventOrder<Entry> extends AbstractList<Entry> {
             clock.previousTime = clock.gameTime;
             clock.gameTime = lastTime;
             var due = clock.events.remove(++clock.time);
+            var upcoming = clock.events.get(clock.time + 1);
+            if (upcoming != null) upcoming.forEach(Ticket::prepareLastSpan);
             if (due == null) continue;
             for (var ticket : due) {
                 ticket.observe();

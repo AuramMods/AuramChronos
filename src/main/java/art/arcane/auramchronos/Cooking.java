@@ -1,6 +1,7 @@
 package art.arcane.auramchronos;
 
 import art.arcane.auramchronos.api.Interval;
+import art.arcane.auramchronos.api.Evolution;
 import art.arcane.auramchronos.api.Machines;
 import art.arcane.auramchronos.api.Quiet;
 import net.minecraft.world.level.block.entity.BlastFurnaceBlockEntity;
@@ -18,10 +19,41 @@ public final class Cooking {
     public enum Phase { IDLE, HEATING, BLOCKED, COOLING, CALLBACK }
     public record Run(Phase phase, int deadline) {}
     public record Oven(int burn, int progress, int duration, boolean supplied, boolean canCook, boolean stable) {}
+    public record Flame(int burn, int progress, Phase phase) {
+        private Flame advance(int from, int through) {
+            return switch (phase) {
+                case HEATING -> new Flame(burn - through, progress + through, phase);
+                case BLOCKED -> new Flame(burn - through, 0, phase);
+                case COOLING -> new Flame(burn, Math.max(0, progress - through * 2), phase);
+                default -> throw new IllegalArgumentException("No continuous phase: " + phase);
+            };
+        }
+
+        public Interval until(int deadline, java.util.function.Consumer<Flame> commit) {
+            return new Evolution<>(this, Flame::advance, Flame.class, 128, commit).until(deadline);
+        }
+    }
     public record Hearth(boolean lit, int occupied, int[] progress, int[] duration) {
         public Hearth {
             progress = progress.clone();
             duration = duration.clone();
+        }
+
+        private int[] advance(int from, int through) {
+            var result = progress.clone();
+            for (int slot = 0; slot < result.length; slot++) {
+                if (lit) {
+                    if ((occupied & 1 << slot) != 0) result[slot] += through;
+                } else if (result[slot] > 0) {
+                    result[slot] = Math.min(duration[slot], Math.max(0, result[slot] - 2 * through));
+                }
+            }
+            return result;
+        }
+
+        public Interval until(int deadline, int[] destination) {
+            return new Evolution<>(this, Hearth::advance, int[].class, 160 + progress.length * 12,
+                    result -> System.arraycopy(result, 0, destination, 0, result.length)).until(deadline);
         }
     }
 

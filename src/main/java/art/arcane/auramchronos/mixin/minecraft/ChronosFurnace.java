@@ -91,15 +91,15 @@ abstract class ChronosFurnace implements Cooking.Heat<Cooking.Oven> {
         if (run.phase() == Cooking.Phase.COOLING) {
             cookingProgress = Math.min(cookingTotalTime, Math.max(0, cookingProgress - 2));
             FurnaceServices.publish(machine, false);
-            return cookingProgress == 0 ? Interval.Rest.UNTIL_INPUT
-                    : Interval.after(run.deadline(), turns -> cookingProgress = Math.max(0, cookingProgress - 2 * turns));
+            if (cookingProgress == 0) return Interval.Rest.UNTIL_INPUT;
+        } else {
+            litTime--;
+            cookingProgress = heating ? cookingProgress + 1 : 0;
+            FurnaceServices.publish(machine, heating);
         }
-        litTime--;
-        cookingProgress = heating ? cookingProgress + 1 : 0;
-        FurnaceServices.publish(machine, heating);
-        return Interval.after(run.deadline(), turns -> {
-            litTime -= turns;
-            if (heating) cookingProgress += turns;
+        return new Cooking.Flame(litTime, cookingProgress, run.phase()).until(run.deadline(), flame -> {
+            litTime = flame.burn();
+            cookingProgress = flame.progress();
         });
     }
 

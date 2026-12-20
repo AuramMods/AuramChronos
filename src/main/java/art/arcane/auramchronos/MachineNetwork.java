@@ -317,6 +317,12 @@ public final class MachineNetwork {
 
     public boolean current(Group group) { return graph.current(group); }
 
+    boolean current(BlockEntity owner, Group group) {
+        var member = live.get(owner);
+        if (group == null) return member == null;
+        return member != null && group.members().contains(member.endpoint) && current(group);
+    }
+
     void counts(Map<String, Long> counts) {
         counts.put("links.members", (long) members.size());
         counts.put("links.generation", graph.generation());

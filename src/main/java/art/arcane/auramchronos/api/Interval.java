@@ -13,8 +13,14 @@ public sealed interface Interval {
         public Waiting { Objects.requireNonNull(timestamp); }
     }
 
-    record Running(int deadline, IntConsumer advance, LongConsumer timestamp) implements Interval {
+    interface Step { void apply(int from, int through); }
+
+    record Running(int deadline, Step advance, LongConsumer timestamp) implements Interval {
         public Running(int deadline, IntConsumer advance) { this(deadline, advance, ignored -> {}); }
+        public Running(int deadline, IntConsumer advance, LongConsumer timestamp) {
+            this(deadline, (from, through) -> advance.accept(through - from), timestamp);
+            Objects.requireNonNull(advance);
+        }
         public Running {
             if (deadline < 1) throw new IllegalArgumentException("Expected a future transition");
             Objects.requireNonNull(advance);

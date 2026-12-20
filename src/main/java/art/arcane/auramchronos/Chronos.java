@@ -41,7 +41,7 @@ import java.util.function.UnaryOperator;
 public final class Chronos {
     public enum Site {
         FURNACE, SMOKER, DETECTOR, HOPPER, ITEMS, LIVING, GROUND, POI, PICKUP, BOTTLES, FORAGE, EXPLORER, SURVEY,
-        CAMPFIRE, STANDBY, DISPATCH, SLEEP, SHULKER, ROUTES, RANGE;
+        CAMPFIRE, STANDBY, DISPATCH, SLEEP, SHULKER, ROUTES, RANGE, PRODUCTION;
         boolean explicit() {
             return switch (this) {
                 case FURNACE, SMOKER, DETECTOR, HOPPER, ITEMS, LIVING -> false;
@@ -65,6 +65,7 @@ public final class Chronos {
     private static final ThreadLocal<Chronos> OWNER = new ThreadLocal<>();
     private final MinecraftServer server;
     private final PredictionLane lane;
+    final MachineBatches production;
     private final int workers;
     private final Map<Long, PredictionLane.Ticket<Input, Order>> pending = new HashMap<>();
     private long orderChecks, orderCheckNanos;
@@ -287,6 +288,7 @@ public final class Chronos {
     private Chronos(MinecraftServer server, Mode mode, int limit, PredictionLane.Limits limits) {
         this.server = server;
         this.lane = new PredictionLane(limits, limit);
+        production = new MachineBatches(lane);
         workers = limits.workers();
         this.limit = Math.min(65536, Math.max(0, limit));
         for (Site site : Site.values()) {
@@ -297,6 +299,17 @@ public final class Chronos {
 
     public static Chronos start(MinecraftServer server, Mode mode, int limit) {
         return start(server, mode, limit, PredictionLane.Limits.defaults(0));
+    }
+
+    static void engine(MinecraftServer server, boolean enabled) {
+        if (!enabled) {
+            start(server, Mode.OFF, 0);
+            return;
+        }
+        int count = Integer.getInteger("auramchronos.workers", Math.min(4, Runtime.getRuntime().availableProcessors() / 2));
+        var runtime = start(server, Mode.APPLY, Integer.getInteger("auramchronos.capture", 0),
+                PredictionLane.Limits.defaults(Math.max(0, Math.min(32, count))));
+        runtime.modes.replaceAll((site, prior) -> site == Site.PRODUCTION ? Mode.APPLY : Mode.OFF);
     }
 
     public static Chronos start(MinecraftServer server, Mode mode, int limit, PredictionLane.Limits limits) {
@@ -336,7 +349,8 @@ public final class Chronos {
         if (runtime.ground != null) runtime.ground.expire(now);
         runtime.pending.values().removeIf(job -> job.deadline() < now);
         runtime.lane.expire(now);
-        runtime.forecasts.prepare(runtime.lane, now);
+        if (MachineEngine.INSTALLED) runtime.production.prepare(now);
+        else runtime.forecasts.prepare(runtime.lane, now);
         if (runtime.forage != null) runtime.forage.prepare(now);
         if (runtime.routes != null) runtime.routes.prepare(now);
         runtime.lane.dispatch();
@@ -404,6 +418,7 @@ public final class Chronos {
                 "ground", navigation == null ? Map.of() : navigation.snapshot(),
                 "terrain", ground == null ? Map.of() : ground.snapshot()));
         if (poi != null) result.put("poi", poi.snapshot());
+        if (MachineEngine.INSTALLED) result.put("production", production.counts());
         if (forage != null) result.put("forage", forage.snapshot());
         if (capturing()) result.put("admissions", lane.admissions());
         if (routes != null) result.put("routes", routes.snapshot());
@@ -428,6 +443,7 @@ public final class Chronos {
     static void configure(MinecraftServer server, Site target, Mode mode, UnaryOperator<PredictionLane.Limits> adjust,
                           Integer capture, Site family) {
         var old = owner(server);
+        if (old != null && MachineEngine.INSTALLED) MachineEngine.settleAll(server);
         Set<Site> selected = old == null ? Set.of() : old.sleepSites();
         if (target == Site.SLEEP) {
             selected = selectSleep(selected, family, mode);

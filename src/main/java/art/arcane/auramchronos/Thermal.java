@@ -132,8 +132,7 @@ public final class Thermal {
             if (signal != Long.MAX_VALUE) return Interval.Rest.NEXT_TURN;
             var run = run(machine);
             var cell = (Cell) machine.getEnergyStorage();
-            return Interval.after(run.boundary(), turns -> {
-                int spent = run.spend(turns);
+            return run.untilBoundary(spent -> {
                 cell.auramchronos$spend(spent);
                 machine.auramchronos$advance(spent);
             });

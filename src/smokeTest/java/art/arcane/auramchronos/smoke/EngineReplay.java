@@ -33,6 +33,7 @@ public final class EngineReplay {
     private final EngineKitchenReplay kitchen = net.minecraftforge.fml.ModList.get().isLoaded("farmersdelight") ? new EngineKitchenReplay() : null;
     private final EngineAliasReplay alias = net.minecraftforge.fml.ModList.get().isLoaded("entangled") ? new EngineAliasReplay() : null;
     private final EngineGridReplay grid;
+    private final EngineBatchReplay batches;
     private BrewingStandBlockEntity stand, interrupted, idle;
     private ShulkerBoxBlockEntity box;
     private BlockEntity detector;
@@ -43,6 +44,7 @@ public final class EngineReplay {
     private boolean enabled;
 
     EngineReplay(ServerLevel world) {
+        batches = new EngineBatchReplay(world);
         grid = net.minecraftforge.fml.ModList.get().isLoaded("ae2") ? new EngineGridReplay(world) : null;
         var area = new ChunkPos(BASE);
         world.setChunkForced(area.x, area.z, true);
@@ -90,6 +92,7 @@ public final class EngineReplay {
         var adjacent = EngineTransferReplay.EDGE.east();
         if (!world.shouldTickBlocksAt(adjacent) || !world.areEntitiesLoaded(ChunkPos.asLong(adjacent))) return;
         if (turn == 0) {
+            if (!batches.ready(world)) return;
             if (world.getGameTime() % 40 != 0) return;
             MachineEngine.enable(world, enabled);
             world.setDayTime(6000);
@@ -107,6 +110,7 @@ public final class EngineReplay {
         }
         started = true;
         turn++;
+        batches.before(world, turn);
         NoTicker.before(world, turn, enabled);
         cooking.before(world, turn);
         transfers.before(world, turn);
@@ -126,6 +130,7 @@ public final class EngineReplay {
 
     void after(ServerLevel world) throws IOException {
         if (!started) return;
+        batches.after(world, turn, enabled);
         cooking.after(turn, enabled);
         transfers.after(world, turn, enabled);
         events.after(world, turn, enabled);

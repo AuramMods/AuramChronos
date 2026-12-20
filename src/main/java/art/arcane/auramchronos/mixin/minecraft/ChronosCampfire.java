@@ -81,7 +81,7 @@ abstract class ChronosCampfire implements IdleTickers.Fire, MachineDispatch.Slee
         auramchronos$advance(heating, 1);
         auramchronos$signal();
         if (revision != art.arcane.auramchronos.api.Inputs.revision(fire)) return Interval.Rest.NEXT_TURN;
-        return Interval.after(run.deadline(), turns -> auramchronos$advance(heating, turns));
+        return auramchronos$heat().until(run.deadline(), cookingProgress);
     }
 
     @Override public void auramchronos$listen(Interval.Handle handle) {

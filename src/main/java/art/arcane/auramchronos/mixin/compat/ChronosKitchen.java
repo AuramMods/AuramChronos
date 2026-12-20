@@ -109,7 +109,7 @@ abstract class ChronosStove implements Cooking.Heat<Kitchen.Plate> {
             if (!inventory.getStackInSlot(slot).isEmpty()) occupied |= 1 << slot;
         int mask = occupied;
         auramchronos$advance(heating, mask, 1);
-        return Interval.after(run.deadline(), turns -> auramchronos$advance(heating, mask, turns));
+        return new Cooking.Hearth(heating, mask, cookingTimes, cookingTimesTotal).until(run.deadline(), cookingTimes);
     }
 
     @Unique private void auramchronos$advance(boolean heating, int mask, int turns) {

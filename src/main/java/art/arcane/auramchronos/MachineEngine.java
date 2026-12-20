@@ -1,6 +1,8 @@
 package art.arcane.auramchronos;
 
 import art.arcane.auramchronos.api.Interval;
+import art.arcane.auramchronos.api.Evolution;
+import art.arcane.auramchronos.api.PredictionLane;
 import art.arcane.auramchronos.api.Machines;
 import art.arcane.auramchronos.api.Networks;
 import art.arcane.auramchronos.api.Operations;
@@ -87,6 +89,7 @@ public final class MachineEngine extends EventOrder<TickingBlockEntity> {
 
     @SubscribeEvent public static void starting(ServerAboutToStartEvent event) {
         servers.put(event.getServer(), new Session());
+        if (INSTALLED) Chronos.engine(event.getServer(), true);
     }
 
     @SubscribeEvent public static void stopped(ServerStoppedEvent event) {
@@ -142,6 +145,8 @@ public final class MachineEngine extends EventOrder<TickingBlockEntity> {
         counts.put("enabled", engine.session().enabled ? 1L : 0L);
         counts.put("generation", engine.session().catalog.generation());
         engine.session().network.counts(counts);
+        var runtime = Chronos.owner(engine.world.getServer());
+        if (runtime != null) runtime.production.counts().forEach((key, count) -> counts.put("production." + key, count));
         engine.hosted.forEach((key, count) -> counts.merge("event." + key.operation(), count, Long::sum));
         return counts;
     }
@@ -164,11 +169,16 @@ public final class MachineEngine extends EventOrder<TickingBlockEntity> {
             engine.session().enabled = enabled;
             engine.world.getServer().getAllLevels().forEach(MachineEngine::settle);
             engine.session().network = new MachineNetwork();
+            Chronos.engine(engine.world.getServer(), enabled);
         }
     }
 
-    public static void reload(MinecraftServer server) {
+    static void settleAll(MinecraftServer server) {
         server.getAllLevels().forEach(MachineEngine::settle);
+    }
+
+    public static void reload(MinecraftServer server) {
+        settleAll(server);
         var session = servers.get(server);
         if (session != null) {
             session.network = new MachineNetwork();
@@ -185,6 +195,34 @@ public final class MachineEngine extends EventOrder<TickingBlockEntity> {
         if (!world.shouldTickBlocksAt(chunk) || !world.areEntitiesLoaded(chunk)) return false;
         LevelChunk loaded = world.getChunkSource().getChunkNow(ChunkPos.getX(chunk), ChunkPos.getZ(chunk));
         return loaded != null && loaded.getFullStatus().isOrAfter(FullChunkStatus.BLOCK_TICKING);
+    }
+
+    @Override Attempt prepare(TickingBlockEntity entry, Interval.Handle handle, Evolution<?, ?> evolution,
+                              int from, int through) {
+        var runtime = Chronos.current(world, Chronos.Site.PRODUCTION);
+        if (runtime == null || runtime.mode(Chronos.Site.PRODUCTION) != Chronos.Mode.APPLY
+                || !runtime.production.parallel() || !(entry instanceof MachineDispatch.Grouped slot)) return null;
+        var target = slot.auramchronos$subject();
+        if (!(target instanceof Access owner) || owner.auramchronos$interval() != handle) return null;
+        long lifetime = owner.auramchronos$lifetime();
+        long revision = owner.auramchronos$revision();
+        var network = session.network;
+        var group = network.group(target);
+        if (group != null && group.rejection() != null) return null;
+        var pos = target.getBlockPos();
+        var area = new PredictionLane.Area(world.dimension().location().toString(), pos.getX() >> 4, pos.getZ() >> 4);
+        return runtime.production.stage(area, world.getServer().getTickCount() + 1, group == null ? 0 : group.priority(),
+                Chronos.distance(world, pos), evolution, from, through,
+                () -> handle.pending() && session.enabled && slot.auramchronos$subject() == target && !target.isRemoved()
+                        && owner.auramchronos$interval() == handle && owner.auramchronos$lifetime() == lifetime
+                        && owner.auramchronos$revision() == revision && target.getLevel() == world
+                        && session.network == network && network.current(target, group),
+                (reason, timing) -> {
+                    long instant = System.nanoTime();
+                    runtime.record(world, pos, target, Chronos.Site.PRODUCTION, instant, instant, through - from,
+                            runtime.recording() ? BuiltInRegistries.BLOCK.getKey(target.getBlockState().getBlock()).toString() : null,
+                            runtime.recording() ? from + "→" + through : null, reason, timing);
+                });
     }
 
     public Iterator<TickingBlockEntity> begin() {
