@@ -49,6 +49,7 @@ public final class MachineEngine extends EventOrder<TickingBlockEntity> {
         Interval.Handle auramchronos$interval();
         void auramchronos$interval(Interval.Handle handle);
         long auramchronos$revision();
+        long auramchronos$lifetime();
         void auramchronos$edited();
     }
 
@@ -58,6 +59,7 @@ public final class MachineEngine extends EventOrder<TickingBlockEntity> {
 
     private static final class Session {
         final Machines definitions = new Machines();
+        final MachineNetwork network = new MachineNetwork();
         final boolean authored;
         Machines.Catalog catalog;
         boolean enabled = true;
@@ -67,6 +69,7 @@ public final class MachineEngine extends EventOrder<TickingBlockEntity> {
             if (INSTALLED) VanillaMachines.register(definitions);
             if (INSTALLED && ModList.get().isLoaded("thermal_expansion")) Thermal.register(definitions);
             if (INSTALLED && ModList.get().isLoaded("farmersdelight")) Kitchen.register(definitions);
+            if (INSTALLED && ModList.get().isLoaded("entangled")) Entangled.register(definitions);
             MinecraftForge.EVENT_BUS.post(new RegisterMachines(definitions));
             catalog = definitions.resolve(1);
             authored = catalog.ports().values().stream().anyMatch(port -> port.source() == Machines.Source.AUTHORED);
@@ -136,6 +139,7 @@ public final class MachineEngine extends EventOrder<TickingBlockEntity> {
         var counts = new java.util.LinkedHashMap<>(engine.counts());
         counts.put("enabled", engine.session().enabled ? 1L : 0L);
         counts.put("generation", engine.session().catalog.generation());
+        engine.session().network.counts(counts);
         engine.hosted.forEach((key, count) -> counts.merge("event." + key.operation(), count, Long::sum));
         return counts;
     }
@@ -224,8 +228,26 @@ public final class MachineEngine extends EventOrder<TickingBlockEntity> {
         }
     }
 
+    public static MachineNetwork network(Level world) {
+        var engine = engine(world);
+        if (engine == null || !engine.world.getServer().isSameThread()) return null;
+        var session = engine.session();
+        return session == null || !session.enabled ? null : session.network;
+    }
+
+    public static MachineNetwork.Route route(BlockEntity face) {
+        var network = network(face.getLevel());
+        if (network == null) return new MachineNetwork.Route(List.of(), "inactive");
+        return network.route(engine(face.getLevel()).session().catalog, face);
+    }
+
     public static void change(Object target) {
         if (INSTALLED && target instanceof Access access) {
+            if (target instanceof BlockEntity owner && owner.getLevel() instanceof ServerLevel level
+                    && level.getServer().isSameThread()) {
+                var session = servers.get(level.getServer());
+                if (session != null) session.network.changed(owner);
+            }
             access.auramchronos$edited();
             var handle = access.auramchronos$interval();
             if (handle == null) return;

@@ -32,6 +32,7 @@
     "compat.ChronosStove",
     "compat.ChronosSkillet",
     "compat.ChronosPot",
+    "compat.ChronosEntangled",
     "minecraft.ChronosHopper",
     "minecraft.ChronosHopperTicker",
     "minecraft.ChronosInventory",

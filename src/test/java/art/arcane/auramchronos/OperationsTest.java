@@ -31,6 +31,30 @@ public class OperationsTest {
         }
     }
 
+    @Test public void snapshotsTrackOnlyConnectedResourcesAndIncomingRelinks() {
+        var graph = new Topology();
+        var actor = new Endpoint(1, "overworld", 1, 1);
+        var spare = new Endpoint(1, "nether", 2, 2);
+        var source = new Resource("inventory", "barrel", 1);
+        var other = new Resource("inventory", "hopper", 2);
+        graph.publish(actor, new Node(source, 1, Set.of()), () -> {});
+        var isolated = graph.resolve(actor, 32);
+        graph.publish(spare, new Node(other, 2, Set.of()), () -> {});
+        graph.changed(spare);
+        assertTrue(graph.current(isolated));
+        graph.publish(spare, new Node(other, 2, Set.of(new Link(Relation.LOCAL, actor, Direction.READ))), () -> {});
+        assertFalse(graph.current(isolated));
+        var joined = graph.resolve(actor, 32);
+        graph.changed(spare);
+        assertFalse(graph.current(joined));
+        var edited = graph.resolve(spare, 32);
+        graph.publish(spare, null, () -> assertTrue(graph.current(edited)));
+        assertFalse(graph.current(edited));
+        var fresh = graph.resolve(actor, 32);
+        graph.publish(spare, new Node(source, 2, Set.of()), () -> {});
+        assertFalse(graph.current(fresh));
+    }
+
     @Test public void additiveVariantAndInterruptibleBuffer() {
         var catalog = new Operations();
         var base = new Traits(Clock.ELIGIBLE_CALL, Set.of(new Port("FE", Direction.BOTH, Scope.LOCAL)),

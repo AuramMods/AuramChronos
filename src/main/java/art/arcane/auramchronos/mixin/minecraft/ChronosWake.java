@@ -17,11 +17,20 @@ import net.minecraft.nbt.CompoundTag;
 abstract class ChronosWake implements MachineEngine.Access, MachineEngine.Input {
     @Unique private Interval.Handle auramchronos$handle;
     @Unique private long auramchronos$revision;
+    @Unique private static final java.util.concurrent.atomic.AtomicLong auramchronos$lifetimes = new java.util.concurrent.atomic.AtomicLong();
+    @Unique private long auramchronos$lifetime;
     @Unique private Inputs.Changes auramchronos$changes;
 
     @Override public Interval.Handle auramchronos$interval() { return auramchronos$handle; }
     @Override public void auramchronos$interval(Interval.Handle handle) { auramchronos$handle = handle; }
     @Override public long auramchronos$revision() { return auramchronos$revision; }
+    @Override public long auramchronos$lifetime() {
+        if (auramchronos$lifetime == 0) auramchronos$lifetime = auramchronos$lifetimes.incrementAndGet();
+        return auramchronos$lifetime;
+    }
+
+    @Inject(method = {"setRemoved", "clearRemoved", "setLevel"}, at = @At("RETURN"))
+    private void auramchronos$retire(CallbackInfo info) { auramchronos$lifetime = 0; }
     @Override public void auramchronos$edited() {
         auramchronos$revision++;
         if (auramchronos$changes != null) auramchronos$changes.publish();

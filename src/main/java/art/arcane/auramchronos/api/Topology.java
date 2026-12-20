@@ -11,7 +11,7 @@ import static art.arcane.auramchronos.api.Operations.Direction;
 public final class Topology {
     public record Endpoint(long session, String dimension, long address, long lifetime) {}
     public record Resource(String provider, String identity, long generation) {}
-    public enum Relation { ALIAS, SERVICE, BRIDGE }
+    public enum Relation { LOCAL, ALIAS, SERVICE, BRIDGE }
     public record Link(Relation relation, Endpoint target, Direction access) {}
     public record Node(Resource resource, int priority, Set<Link> links) {
         public Node { links = Set.copyOf(links); }
@@ -27,24 +27,42 @@ public final class Topology {
     private final Map<Resource, Set<Endpoint>> aliases = new HashMap<>();
     private final Map<Endpoint, Set<Endpoint>> incoming = new HashMap<>();
     private final Map<Resource, Long> revisions = new HashMap<>();
+    private final Map<Resource, Long> touched = new HashMap<>();
     private long generation;
+
+    public long generation() { return generation; }
+    public Node node(Endpoint endpoint) { return nodes.get(endpoint); }
 
     public void publish(Endpoint endpoint, Node replacement, Runnable settleOldInputs) {
         settleOldInputs.run();
         generation++;
         Node previous = nodes.remove(endpoint);
         if (previous != null) {
+            touched.put(previous.resource, generation);
             if (unlink(aliases, previous.resource, endpoint)
                     && (replacement == null || !previous.resource.equals(replacement.resource))) {
                 revisions.remove(previous.resource);
+                touched.remove(previous.resource);
             }
-            for (Endpoint target : previous.targets()) unlink(incoming, target, endpoint);
+            for (Endpoint target : previous.targets()) {
+                unlink(incoming, target, endpoint);
+                touch(target);
+            }
         }
         if (replacement != null) {
             nodes.put(endpoint, replacement);
+            touch(endpoint);
             aliases.computeIfAbsent(replacement.resource, ignored -> new HashSet<>()).add(endpoint);
-            for (Endpoint target : replacement.targets()) incoming.computeIfAbsent(target, ignored -> new HashSet<>()).add(endpoint);
+            for (Endpoint target : replacement.targets()) {
+                incoming.computeIfAbsent(target, ignored -> new HashSet<>()).add(endpoint);
+                touch(target);
+            }
         }
+    }
+
+    private void touch(Endpoint endpoint) {
+        var node = nodes.get(endpoint);
+        if (node != null) touched.put(node.resource, generation);
     }
 
     private static <Key> boolean unlink(Map<Key, Set<Endpoint>> index, Key key, Endpoint endpoint) {
@@ -62,8 +80,20 @@ public final class Topology {
     }
 
     public long revision(Endpoint endpoint) { return revisions.getOrDefault(nodes.get(endpoint).resource, 0L); }
-    public void changed(Endpoint endpoint) { revisions.merge(nodes.get(endpoint).resource, 1L, Long::sum); }
-    public boolean current(Group group) { return group.rejection == null && generation == group.generation; }
+    public void changed(Endpoint endpoint) {
+        revisions.merge(nodes.get(endpoint).resource, 1L, Long::sum);
+        generation++;
+        touch(endpoint);
+    }
+
+    public boolean current(Group group) {
+        if (group.rejection != null) return false;
+        for (var resource : group.resources) {
+            var latest = touched.get(resource);
+            if (latest == null || latest > group.generation) return false;
+        }
+        return true;
+    }
 
     public Group resolve(Endpoint origin, int budget) {
         var pending = new ArrayDeque<Endpoint>();

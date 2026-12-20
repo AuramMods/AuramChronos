@@ -96,8 +96,11 @@ public final class Transfers implements Machines.Fields<HopperBlockEntity, Trans
     private static boolean closed(HopperBlockEntity live, BlockPos pos, net.minecraft.core.Direction side, boolean source, Interval.Handle handle) {
         var world = live.getLevel();
         if (!world.hasChunkAt(pos)) return false;
-        var neighbor = world.getBlockEntity(pos);
-        if (neighbor == null || neighbor.isRemoved()) return false;
+        var face = world.getBlockEntity(pos);
+        if (face == null || face.isRemoved()) return false;
+        var route = MachineEngine.route(face);
+        var neighbor = route.provider();
+        if (neighbor == null) return false;
         Class<?> handler;
         List<ItemStack> slots;
         if (source && neighbor instanceof AbstractFurnaceBlockEntity oven && (neighbor.getClass() == FurnaceBlockEntity.class
@@ -110,15 +113,16 @@ public final class Transfers implements Machines.Fields<HopperBlockEntity, Trans
             else return false;
             slots = inventory.auramchronos$slots();
         } else return false;
-        if (slots == null || !neighbor.getCapability(ForgeCapabilities.ITEM_HANDLER, side)
-                .map(value -> value.getClass() == handler).orElse(false)) return false;
+        if (slots == null) return false;
+        var capability = neighbor.getCapability(ForgeCapabilities.ITEM_HANDLER, side).orElse(null);
+        if (capability == null || capability.getClass() != handler
+                || face != neighbor && face.getCapability(ForgeCapabilities.ITEM_HANDLER, side).orElse(null) != capability) return false;
         for (var stack : slots) {
             if (source ? !stack.isEmpty() : stack.isEmpty() || stack.getCount() != 64 || stack.getMaxStackSize() != 64) return false;
         }
         if (handle != null) {
-            Inputs.watch(world, pos, handle);
-            Inputs.watch(neighbor, handle);
-            slots.forEach(stack -> Inputs.watch(stack, handle));
+            var network = MachineEngine.network(world);
+            if (network == null || !network.waitFor(live, route, source ? Direction.READ : Direction.WRITE, handle, slots)) return false;
         }
         return true;
     }
