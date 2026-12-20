@@ -26,6 +26,7 @@ public final class EngineReplay {
     private static final BlockPos BOX = BASE.north(3);
     private final List<String> reference = new ArrayList<>();
     private final List<String> active = new ArrayList<>();
+    private final EngineCookingReplay cooking = new EngineCookingReplay();
     private BrewingStandBlockEntity stand, interrupted, idle;
     private ShulkerBoxBlockEntity box;
     private BlockEntity detector;
@@ -44,6 +45,7 @@ public final class EngineReplay {
     public static void visit(BlockEntity machine, boolean body) {
         var trial = ChronosLab.engine();
         if (trial == null) return;
+        trial.cooking.visit(machine, body);
         if (machine == trial.stand) {
             if (body) trial.nativeCalls++;
             else trial.bound++;
@@ -89,6 +91,7 @@ public final class EngineReplay {
         started = true;
         turn++;
         NoTicker.before(world, turn, enabled);
+        cooking.before(world, turn);
         if (turn == 3 || turn == 80) box.triggerEvent(1, 1);
         if (turn == 33 || turn == 85) box.triggerEvent(1, 0);
         if (turn == 195) world.setDayTime(18000);
@@ -100,6 +103,7 @@ public final class EngineReplay {
 
     void after(ServerLevel world) throws IOException {
         if (!started) return;
+        cooking.after(turn, enabled);
         var row = box.getAnimationStatus() + ":" + box.getProgress(0) + ":" + box.getProgress(1)
                 + ":" + world.getBlockState(LIGHT).getValue(DaylightDetectorBlock.POWER);
         if (!enabled) motion.add(row);
@@ -114,7 +118,7 @@ public final class EngineReplay {
         if (turn != 404) return;
         if (PotionUtils.getPotion(stand.getItem(0)) != Potions.AWKWARD) throw new AssertionError("Missing brew: " + stand.saveWithoutMetadata());
         String result = "engine=" + enabled + " bound=" + bound + " body=" + nativeCalls + " idle=" + idleVisits
-                + " lid=" + lidVisits + " daylight=" + signalVisits + " " + MachineEngine.status(world) + "\n";
+                + " lid=" + lidVisits + " daylight=" + signalVisits + cooking.counts() + " " + MachineEngine.status(world) + "\n";
         Files.writeString(Path.of("engine-visits.txt"), result, java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.APPEND);
         if (!enabled) {
             if (bound != 404 || nativeCalls != 404 || lidVisits != 404 || signalVisits != 404) throw new AssertionError(result);

@@ -9,6 +9,13 @@
   "refmap": "auramchronos.refmap.json",
   "mixins": [
     "minecraft.ChronosFurnace",
+    "minecraft.ChronosFurnaceTicker",
+    "compat.ChronosBellows",
+    "compat.ChronosExoflame",
+    "compat.ChronosFoxhound",
+    "compat.ChronosInfernalRite",
+    "compat.ChronosPneumaticHeat",
+    "compat.ChronosTemperature",
     "minecraft.ChronosHopper",
     "minecraft.ChronosBottles",
     "minecraft.ChronosStackInput",

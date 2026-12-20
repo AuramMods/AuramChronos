@@ -25,5 +25,6 @@ abstract class ChronosCampfireProbe {
     @Inject(method = {"cookTick", "cooldownTick"}, at = @At("HEAD"), require = 2)
     private static void chronosSmoke$entered(Level world, BlockPos pos, BlockState state, CampfireBlockEntity fire, CallbackInfo info) {
         ChronosWorkshop.entered(fire);
+        art.arcane.auramchronos.smoke.EngineReplay.visit(fire, true);
     }
 }

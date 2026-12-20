@@ -23,7 +23,7 @@ class EventOrder<Entry> extends AbstractList<Entry> {
     private final Map<Long, Clock> running = new HashMap<>();
     private final TreeMap<Long, LinkedHashSet<Ticket>> calendar = new TreeMap<>();
     private long lastTime = Long.MIN_VALUE;
-    private long serial, pass, cursor = Long.MAX_VALUE, elapsed, transitions, visits, clockChecks;
+    private long serial, pass, cursor = Long.MAX_VALUE, elapsed, transitions, visits, clockChecks, effects;
     private Slot<Entry> current;
 
     private final class Clock {
@@ -40,6 +40,7 @@ class EventOrder<Entry> extends AbstractList<Entry> {
         private long applied;
         private Interval.Running model;
         private List<Runnable> cleanup;
+        private Runnable effect;
         private boolean pending = true;
 
         Ticket(long chunk, Interval interval) {
@@ -63,6 +64,13 @@ class EventOrder<Entry> extends AbstractList<Entry> {
         }
 
         @Override public boolean pending() { return pending; }
+
+        @Override public void eachTurn(Runnable action) {
+            if (!pending) return;
+            if (clock == null || effect != null) throw new IllegalStateException("Expected one running service");
+            effect = java.util.Objects.requireNonNull(action);
+            ready.put(slot.order(), slot);
+        }
 
         @Override public void onRelease(Runnable action) {
             if (!pending) {
@@ -214,14 +222,25 @@ class EventOrder<Entry> extends AbstractList<Entry> {
             private Slot<Entry> next;
 
             @Override public boolean hasNext() {
-                if (expected != modCount) throw new ConcurrentModificationException();
-                var candidate = ready.higherEntry(cursor);
-                next = candidate == null ? null : candidate.getValue();
-                if (next == null) {
-                    cursor = Long.MAX_VALUE;
+                while (true) {
+                    if (expected != modCount) throw new ConcurrentModificationException();
+                    var candidate = ready.higherEntry(cursor);
+                    next = candidate == null ? null : candidate.getValue();
+                    if (next == null) {
+                        cursor = Long.MAX_VALUE;
+                        current = null;
+                        return false;
+                    }
+                    var service = scheduled.get(next);
+                    if (service == null) return true;
+                    cursor = next.order();
+                    next = null;
                     current = null;
+                    if (service.clock.authorizedPass == pass) {
+                        effects++;
+                        service.effect.run();
+                    }
                 }
-                return next != null;
             }
 
             @Override public Entry next() {
@@ -246,6 +265,7 @@ class EventOrder<Entry> extends AbstractList<Entry> {
 
     Map<String, Long> counts() {
         return Map.of("passes", pass, "visits", visits, "transitions", transitions, "elapsed", elapsed,
-                "scheduled", (long) scheduled.size(), "advancingChunks", (long) running.size(), "clockChecks", clockChecks);
+                "scheduled", (long) scheduled.size(), "advancingChunks", (long) running.size(), "clockChecks", clockChecks,
+                "services", effects);
     }
 }

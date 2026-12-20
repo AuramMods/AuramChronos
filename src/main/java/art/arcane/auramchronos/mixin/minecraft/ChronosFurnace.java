@@ -1,6 +1,25 @@
 package art.arcane.auramchronos.mixin.minecraft;
 
 import art.arcane.auramchronos.Chronos;
+import art.arcane.auramchronos.Cooking;
+import art.arcane.auramchronos.FurnaceServices;
+import art.arcane.auramchronos.MachineEngine;
+import art.arcane.auramchronos.api.Interval;
+import net.minecraft.core.NonNullList;
+import net.minecraft.core.RegistryAccess;
+import net.minecraft.world.Container;
+import net.minecraft.world.inventory.ContainerData;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.crafting.AbstractCookingRecipe;
+import net.minecraft.world.item.crafting.BlastingRecipe;
+import net.minecraft.world.item.crafting.RecipeManager;
+import net.minecraft.world.item.crafting.SmeltingRecipe;
+import net.minecraft.world.item.crafting.SmokingRecipe;
+import org.spongepowered.asm.mixin.Final;
+import org.spongepowered.asm.mixin.Mutable;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
@@ -19,10 +38,81 @@ import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 
 @Mixin(AbstractFurnaceBlockEntity.class)
-abstract class ChronosFurnace {
+abstract class ChronosFurnace implements Cooking.Heat<Cooking.Oven> {
     @Shadow int litTime;
     @Shadow int cookingProgress;
     @Shadow int cookingTotalTime;
+    @Shadow protected NonNullList<ItemStack> items;
+    @Shadow @Final @Mutable protected ContainerData dataAccess;
+    @Shadow @Final private RecipeManager.CachedCheck<Container, ? extends AbstractCookingRecipe> quickCheck;
+    @Shadow private boolean canBurn(RegistryAccess registries, Recipe<?> recipe, NonNullList<ItemStack> inventory, int size) {
+        throw new AssertionError();
+    }
+
+    @Inject(method = "<init>", at = @At("RETURN"))
+    private void auramchronos$menu(CallbackInfo info) {
+        if (MachineEngine.INSTALLED) dataAccess = MachineEngine.data(this, dataAccess);
+    }
+
+    @Inject(method = {"load", "setItem", "clearContent"}, at = @At("HEAD"))
+    private void auramchronos$write(CallbackInfo info) { MachineEngine.change(this); }
+
+    @Inject(method = {"removeItem", "removeItemNoUpdate"}, at = @At("HEAD"))
+    private void auramchronos$take(CallbackInfoReturnable<ItemStack> info) { MachineEngine.change(this); }
+
+    @Inject(method = "isLit", at = @At("HEAD"))
+    private void auramchronos$lit(CallbackInfoReturnable<Boolean> info) { MachineEngine.observe(this); }
+
+    @Override public Cooking.Oven auramchronos$heat() {
+        var machine = (AbstractFurnaceBlockEntity) (Object) this;
+        boolean input = !items.get(0).isEmpty();
+        boolean supplied = input && !items.get(1).isEmpty();
+        if (litTime <= 1 || !input || cookingProgress < 0 || cookingProgress >= cookingTotalTime - 1)
+            return new Cooking.Oven(litTime, cookingProgress, cookingTotalTime, supplied, input, true);
+        var world = machine.getLevel();
+        var recipe = quickCheck.getRecipeFor(machine, world).orElse(null);
+        boolean stable = recipe != null && (recipe.getClass() == SmeltingRecipe.class
+                || recipe.getClass() == SmokingRecipe.class || recipe.getClass() == BlastingRecipe.class);
+        boolean valid = canBurn(world.registryAccess(), recipe, items, machine.getMaxStackSize());
+        return new Cooking.Oven(litTime, cookingProgress, cookingTotalTime, supplied, valid, stable);
+    }
+
+    @Override public Interval auramchronos$cook(Cooking.Run run) {
+        var machine = (AbstractFurnaceBlockEntity) (Object) this;
+        boolean heating = run.phase() == Cooking.Phase.HEATING;
+        if (run.phase() == Cooking.Phase.CALLBACK) {
+            AbstractFurnaceBlockEntity.serverTick(machine.getLevel(), machine.getBlockPos(), machine.getBlockState(), machine);
+            return Interval.Rest.NEXT_TURN;
+        }
+        if (run.phase() == Cooking.Phase.IDLE) {
+            FurnaceServices.publish(machine, false);
+            return Interval.Rest.UNTIL_INPUT;
+        }
+        if (run.phase() == Cooking.Phase.COOLING) {
+            cookingProgress = Math.min(cookingTotalTime, Math.max(0, cookingProgress - 2));
+            FurnaceServices.publish(machine, false);
+            return cookingProgress == 0 ? Interval.Rest.UNTIL_INPUT
+                    : Interval.after(run.deadline(), turns -> cookingProgress = Math.max(0, cookingProgress - 2 * turns));
+        }
+        litTime--;
+        cookingProgress = heating ? cookingProgress + 1 : 0;
+        FurnaceServices.publish(machine, heating);
+        return Interval.after(run.deadline(), turns -> {
+            litTime -= turns;
+            if (heating) cookingProgress += turns;
+        });
+    }
+
+    @Override public void auramchronos$listen(Interval.Handle handle) {
+        for (var item : items) MachineEngine.watch(item, handle);
+        if (litTime <= 0 || items.get(0).isEmpty()) return;
+        var machine = (AbstractFurnaceBlockEntity) (Object) this;
+        boolean heating = cookingProgress > 0;
+        if (FurnaceServices.recurring(heating)) handle.eachTurn(() -> {
+            if (FurnaceServices.SHARED_RECIPES) quickCheck.getRecipeFor(machine, machine.getLevel());
+            if (heating) FurnaceServices.publish(machine, true);
+        });
+    }
 
     @Unique private String auramchronos$state(AbstractFurnaceBlockEntity furnace) {
         return litTime + ":" + cookingProgress + ":" + cookingTotalTime + ":" + furnace.getItem(0).getCount()
@@ -32,6 +122,11 @@ abstract class ChronosFurnace {
     @WrapMethod(method = "serverTick")
     private static void auramchronos$trace(Level world, BlockPos pos, BlockState state, AbstractFurnaceBlockEntity furnace,
                                     Operation<Void> original) {
+        if (MachineEngine.INSTALLED) {
+            MachineEngine.change(furnace);
+            original.call(world, pos, state, furnace);
+            return;
+        }
         Chronos.Site site = furnace.getClass() == SmokerBlockEntity.class ? Chronos.Site.SMOKER : Chronos.Site.FURNACE;
         var runtime = Chronos.current(world, site);
         if (runtime == null || site == Chronos.Site.FURNACE && furnace.getClass() != FurnaceBlockEntity.class) {
@@ -53,6 +148,10 @@ abstract class ChronosFurnace {
             target = "Lnet/minecraft/world/level/block/entity/AbstractFurnaceBlockEntity;cookingProgress:I"))
     private static void auramchronos$increment(AbstractFurnaceBlockEntity furnace, int value, Operation<Void> original,
                                         @Local Recipe<?> recipe) {
+        if (MachineEngine.INSTALLED) {
+            original.call(furnace, value);
+            return;
+        }
         var runtime = Chronos.current(furnace.getLevel(), furnace.getClass() == SmokerBlockEntity.class
                 ? Chronos.Site.SMOKER : Chronos.Site.FURNACE);
         var fields = (ChronosFurnace) (Object) furnace;

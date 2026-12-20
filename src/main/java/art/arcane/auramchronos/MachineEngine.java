@@ -6,6 +6,7 @@ import art.arcane.auramchronos.api.RegisterMachines;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.NonNullList;
 import net.minecraft.server.level.FullChunkStatus;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.inventory.ContainerData;
@@ -221,6 +222,15 @@ public final class MachineEngine extends EventOrder<TickingBlockEntity> {
         if (stack == ItemStack.EMPTY) return;
         ((Input) (Object) stack).auramchronos$watch(handle);
         if (stack.getTag() instanceof Input tag) tag.auramchronos$watch(handle);
+    }
+
+    public static NonNullList<ItemStack> inventory(Object owner, NonNullList<ItemStack> inventory) {
+        return new NonNullList<>(inventory, ItemStack.EMPTY) {
+            @Override public ItemStack set(int index, ItemStack stack) {
+                change(owner);
+                return super.set(index, stack);
+            }
+        };
     }
 
     public static void watch(Level world, BlockPos pos, Interval.Handle handle) {

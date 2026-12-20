@@ -24,5 +24,6 @@ public sealed interface Interval {
         void invalidate();
         boolean pending();
         void onRelease(Runnable cleanup);
+        void eachTurn(Runnable effect);
     }
 }

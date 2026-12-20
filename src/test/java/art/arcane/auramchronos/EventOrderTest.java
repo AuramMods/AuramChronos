@@ -10,6 +10,33 @@ import java.util.concurrent.atomic.AtomicInteger;
 import static org.junit.Assert.*;
 
 public class EventOrderTest {
+    @Test public void requiredServiceKeepsOrderAndStopsOnItsBoundaryOrWake() {
+        var order = new EventOrder<String>();
+        order.addAll(List.of("before", "machine", "after"));
+        var first = order.dispatch(chunk -> true);
+        first.next();
+        first.next();
+        var trace = new ArrayList<String>();
+        var ticket = order.schedule(4, Interval.after(3, turns -> trace.add("delta=" + turns)));
+        ticket.eachTurn(() -> trace.add("vapor"));
+        first.next();
+        order.dispatch(chunk -> false).forEachRemaining(trace::add);
+        for (int turn = 0; turn < 3; turn++) order.dispatch(chunk -> true).forEachRemaining(trace::add);
+        assertEquals(List.of("before", "after", "before", "vapor", "after", "before", "vapor", "after",
+                "delta=2", "before", "machine", "after"), trace);
+        var next = order.dispatch(chunk -> true);
+        next.next();
+        next.next();
+        var another = order.schedule(4, Interval.after(100, ignored -> {}));
+        another.eachTurn(another::invalidate);
+        next.next();
+        trace.clear();
+        order.dispatch(chunk -> true).forEachRemaining(trace::add);
+        order.dispatch(chunk -> true).forEachRemaining(trace::add);
+        assertEquals(List.of("before", "after", "before", "machine", "after"), trace);
+        assertEquals(3L, (long) order.counts().get("services"));
+    }
+
     @Test public void calendarFollowsWorldTimeRatherThanCountingEligibleTurns() {
         var order = new EventOrder<String>();
         order.add("sensor");
