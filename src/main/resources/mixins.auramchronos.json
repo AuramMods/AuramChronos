@@ -51,6 +51,7 @@
     "minecraft.ChronosTagInput",
     "compat.ChronosBrewingDisplay",
     "compat.ChronosBrewingSupply",
+    "compat.ChronosHeatConfig",
     "minecraft.ChronosStandTicker",
     "minecraft.ChronosJukebox",
     "minecraft.ChronosJukeboxTicker",

@@ -1,11 +1,13 @@
 package art.arcane.auramchronos.mixin.minecraft;
 
+import art.arcane.auramchronos.BrewingHeat;
 import art.arcane.auramchronos.Chronos;
 import art.arcane.auramchronos.MachineReads;
 import art.arcane.auramchronos.MachineEngine;
 import art.arcane.auramchronos.VanillaMachines;
 import art.arcane.auramchronos.api.Interval;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.tags.TagKey;
@@ -46,6 +48,8 @@ abstract class ChronosBottles implements MachineReads.Bottles, VanillaMachines.B
             new ResourceLocation("extraalchemy", "heat_source"));
     @Unique private static final TagKey<Block> auramchronos$conductor = TagKey.create(Registries.BLOCK,
             new ResourceLocation("extraalchemy", "heat_conductor"));
+    @Unique private static final ResourceLocation auramchronos$crystal = new ResourceLocation("deep_aether", "bio_crystal");
+    @Unique private VanillaMachines.Fire auramchronos$fire;
 
     @Inject(method = "<init>", at = @At("RETURN"))
     private void auramchronos$menu(CallbackInfo info) {
@@ -69,21 +73,28 @@ abstract class ChronosBottles implements MachineReads.Bottles, VanillaMachines.B
         for (var stack : items) MachineEngine.watch(stack, handle);
         MachineEngine.watch(stand.getLevel(), stand.getBlockPos().below(), handle);
         MachineEngine.watch(stand.getLevel(), stand.getBlockPos().below(2), handle);
+        if (auramchronos$fire != null) BrewingHeat.watch(handle);
     }
 
     @Override public String auramchronos$rejectBrew() {
         var stand = (BrewingStandBlockEntity) (Object) this;
-        if (items.size() != 5 || brewTime == 1) return "brewing callback";
+        if (items.size() != 5) return "unknown brewing inventory";
         var world = stand.getLevel();
         var pos = stand.getBlockPos();
         var below = world.getBlockState(pos.below());
-        if (below.is(auramchronos$heat) || below.is(auramchronos$conductor)
-                && world.getBlockState(pos.below(2)).is(auramchronos$heat)) return "external heat";
+        boolean heated = below.is(auramchronos$heat) || below.is(auramchronos$conductor)
+                && world.getBlockState(pos.below(2)).is(auramchronos$heat);
+        auramchronos$fire = heated ? BrewingHeat.read() : null;
+        if (heated && auramchronos$fire == null) return "unknown external heat schedule";
         var powder = items.get(4);
-        return !powder.isEmpty() && !powder.is(Items.BLAZE_POWDER) ? "external fuel" : null;
+        return !powder.isEmpty() && !powder.is(Items.BLAZE_POWDER)
+                && !auramchronos$crystal.equals(BuiltInRegistries.ITEM.getKey(powder.getItem())) ? "external fuel" : null;
     }
 
     @Override public VanillaMachines.Brew auramchronos$brew(boolean allowRefill) {
+        if (allowRefill && (brewTime == 1 || fuel <= 0 && !items.get(4).isEmpty() && !items.get(4).is(Items.BLAZE_POWDER)
+                || auramchronos$fire != null && auramchronos$fire.due(((BrewingStandBlockEntity) (Object) this).getLevel().getGameTime(), fuel)))
+            return new VanillaMachines.Brew(brewTime, fuel, false, false, false, true);
         boolean refill = allowRefill && fuel <= 0 && items.get(4).is(Items.BLAZE_POWDER);
         return new VanillaMachines.Brew(brewTime, fuel, refill, !refill && isBrewable(items), items.get(3).is(ingredient));
     }
@@ -93,6 +104,10 @@ abstract class ChronosBottles implements MachineReads.Bottles, VanillaMachines.B
         var world = stand.getLevel();
         var state = stand.getBlockState();
         var pos = stand.getBlockPos();
+        if (step == VanillaMachines.Brewing.CALLBACK) {
+            BrewingStandBlockEntity.serverTick(world, pos, state, stand);
+            return Interval.Rest.NEXT_TURN;
+        }
         if (step == VanillaMachines.Brewing.REFUEL) {
             fuel = 20;
             items.get(4).shrink(1);
@@ -120,8 +135,8 @@ abstract class ChronosBottles implements MachineReads.Bottles, VanillaMachines.B
         }
         if (fuel <= 0 && !items.get(4).isEmpty() || step == VanillaMachines.Brewing.CANCEL && fuel > 0)
             return Interval.Rest.NEXT_TURN;
-        if (brewTime > 0) return Interval.after(brewTime, steps -> brewTime -= steps);
-        return Interval.Rest.UNTIL_INPUT;
+        var fire = auramchronos$fire == null ? VanillaMachines.Fire.OFF : auramchronos$fire;
+        return fire.schedule(world.getGameTime(), fuel, brewTime, steps -> brewTime -= steps);
     }
 
     @Override public MachineReads.Flags auramchronos$bottleFlags() {

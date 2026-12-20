@@ -5,6 +5,7 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.BiConsumer;
 
 import static art.arcane.auramchronos.api.Operations.*;
 
@@ -48,7 +49,15 @@ public final class Machines {
         }
 
         public Interval transition(Object target) {
-            if (source == Source.TOPOLOGY || reject(target) != null) return null;
+            return transition(target, null);
+        }
+
+        public Interval transition(Object target, BiConsumer<Key, String> refusal) {
+            String reason = source == Source.TOPOLOGY ? "topology-only" : reject(target);
+            if (reason != null) {
+                if (refusal != null) refusal.accept(key, reason);
+                return null;
+            }
             Live live = fields.type().cast(target);
             var state = family.input().cast(fields.read(live));
             var action = family.result().cast(family.behavior().compute(state));

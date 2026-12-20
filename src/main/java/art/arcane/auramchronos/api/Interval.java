@@ -9,6 +9,10 @@ public sealed interface Interval {
 
     record AtTime(long gameTime) implements Interval {}
 
+    record Earlier(Running eligible, long gameTime) implements Interval {
+        public Earlier { Objects.requireNonNull(eligible); }
+    }
+
     record Ordered(int deadline, Runnable effect) implements Interval {
         public Ordered {
             if (deadline < 2) throw new IllegalArgumentException("Expected an intervening ordered effect");

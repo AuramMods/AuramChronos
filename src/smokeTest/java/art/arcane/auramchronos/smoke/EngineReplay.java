@@ -2,6 +2,8 @@ package art.arcane.auramchronos.smoke;
 
 import art.arcane.auramchronos.MachineEngine;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -11,6 +13,10 @@ import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.BrewingStandBlockEntity;
+import net.minecraftforge.common.MinecraftForge;
+import net.minecraftforge.event.brewing.PotionBrewEvent;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.fml.ModList;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -37,7 +43,8 @@ public final class EngineReplay {
     private final EngineGridReplay grid;
     private final EngineBatchReplay batches;
     private final EngineEntityReplay entities = new EngineEntityReplay();
-    private BrewingStandBlockEntity stand, interrupted, idle;
+    private BrewingStandBlockEntity stand, interrupted, idle, canceled, heated, crystal;
+    private int heatVisits, cancellations;
     private boolean started;
     private int turn, bound, nativeCalls, idleVisits;
     private boolean enabled;
@@ -68,6 +75,19 @@ public final class EngineReplay {
         if (trial != null) trial.witness.effect(machine, name);
     }
 
+    public static void vapor(BlockPos pos, boolean active) {
+        var trial = ChronosLab.engine();
+        if (trial != null) trial.cooking.vapor(pos, active);
+    }
+
+    @SubscribeEvent public void cancel(PotionBrewEvent.Pre event) {
+        if (event.getItem(3).getCount() != 2 || !event.getItem(3).is(Items.NETHER_WART)) return;
+        event.setItem(0, ItemStack.EMPTY);
+        event.setCanceled(true);
+        cancellations++;
+        effect(canceled, "canceled");
+    }
+
     public static void visit(BlockEntity machine, boolean body) {
         var trial = ChronosLab.engine();
         if (trial == null) return;
@@ -84,6 +104,7 @@ public final class EngineReplay {
             else trial.bound++;
         }
         if (machine == trial.idle && !body) trial.idleVisits++;
+        if (machine == trial.heated && !body) trial.heatVisits++;
     }
 
     private BrewingStandBlockEntity place(ServerLevel world, BlockPos pos, boolean filled) {
@@ -116,13 +137,27 @@ public final class EngineReplay {
             stand = place(world, BASE, true);
             interrupted = place(world, BASE.east(), true);
             idle = place(world, BASE.west(), false);
-            bound = nativeCalls = idleVisits = 0;
+            canceled = place(world, BASE.east(2), true);
+            canceled.setItem(3, new ItemStack(Items.NETHER_WART, 2));
+            bound = nativeCalls = idleVisits = heatVisits = cancellations = 0;
+            var cases = new ArrayList<>(List.of("idle", "start", "in-place interruption", "cancellation", "completion"));
+            if (ModList.get().isLoaded("deep_aether")) {
+                heated = place(world, BASE.east(3), true);
+                heated.setItem(4, ItemStack.EMPTY);
+                world.setBlockAndUpdate(heated.getBlockPos().below(), Blocks.MAGMA_BLOCK.defaultBlockState());
+                crystal = place(world, BASE.east(4), true);
+                crystal.setItem(4, new ItemStack(BuiltInRegistries.ITEM.get(new ResourceLocation("deep_aether", "bio_crystal"))));
+                cases.addAll(List.of("ExtraAlchemy direct and conducted heat", "Deep Aether bio crystal"));
+                witness.mixed(heated, this, "brew", cases.toArray(String[]::new));
+                witness.mixed(crystal, this, "brew", cases.toArray(String[]::new));
+            }
+            for (var machine : List.of(stand, idle, interrupted, canceled)) witness.mixed(machine, this, "brew", cases.toArray(String[]::new));
         }
         started = true;
         turn++;
         batches.before(world, turn);
         NoTicker.before(world, turn, enabled);
-        cooking.before(world, turn);
+        cooking.before(world, turn, witness);
         playback.before(world, turn, witness);
         transients.before(world, turn, witness);
         piston.before(world, turn, witness);
@@ -138,6 +173,15 @@ public final class EngineReplay {
         if (turn == 150) interrupted.setItem(3, new ItemStack(Items.NETHER_WART));
         if (turn == 200) PotionUtils.setPotion(interrupted.getItem(0), Potions.EMPTY);
         if (turn == 300) idle.setItem(4, new ItemStack(Items.BLAZE_POWDER));
+        if (turn == 401) MinecraftForge.EVENT_BUS.register(this);
+        if (heated != null) {
+            var support = heated.getBlockPos().below();
+            if (turn == 103) world.setBlockAndUpdate(support, Blocks.STONE.defaultBlockState());
+            if (turn == 191) {
+                world.setBlockAndUpdate(support, Blocks.IRON_BLOCK.defaultBlockState());
+                world.setBlockAndUpdate(support.below(), Blocks.MAGMA_BLOCK.defaultBlockState());
+            }
+        }
     }
 
     void levelTick(ServerLevel world) {
@@ -150,6 +194,7 @@ public final class EngineReplay {
 
     void after(ServerLevel world) throws IOException {
         if (!started) return;
+        if (turn == 401) MinecraftForge.EVENT_BUS.unregister(this);
         batches.after(world, turn, enabled);
         cooking.after(turn, enabled);
         playback.after(turn, enabled);
@@ -163,15 +208,21 @@ public final class EngineReplay {
         if (alias != null) alias.after(turn, enabled);
         if (grid != null) grid.after(world, turn, enabled);
         lids.after(world, turn, enabled);
-        if (turn == 1 || turn == 100 || turn == 101 || turn == 150 || turn == 199 || turn == 200
-                || turn == 300 || turn == 400 || turn == 401 || turn == 404) {
+        if (turn % 40 <= 1 || turn == 100 || turn == 101 || turn == 150 || turn == 199 || turn == 300 || turn == 404) {
             var state = turn + ":" + stand.saveWithoutMetadata() + ":" + interrupted.saveWithoutMetadata()
-                    + ":" + idle.saveWithoutMetadata() + ":" + world.getBlockState(BASE);
+                    + ":" + idle.saveWithoutMetadata() + ":" + world.getBlockState(BASE) + ":" + canceled.saveWithoutMetadata()
+                    + (heated == null ? "" : ":" + heated.saveWithoutMetadata() + ":" + crystal.saveWithoutMetadata());
             (enabled ? active : reference).add(state);
         }
         if (turn != 404) return;
+        if (cancellations != 1 || !canceled.getItem(0).isEmpty() || canceled.getItem(3).getCount() != 2)
+            throw new AssertionError("Missing cancellation " + cancellations + ": " + canceled.saveWithoutMetadata());
+        if (heated != null && (heated.saveWithoutMetadata().getInt("Fuel") < 5 || enabled && heatVisits > 30
+                || PotionUtils.getPotion(crystal.getItem(0)) != Potions.AWKWARD || !crystal.getItem(4).isEmpty()))
+            throw new AssertionError("Heating " + heatVisits + " " + heated.saveWithoutMetadata() + " " + crystal.saveWithoutMetadata());
         if (PotionUtils.getPotion(stand.getItem(0)) != Potions.AWKWARD) throw new AssertionError("Missing brew: " + stand.saveWithoutMetadata());
         String result = "engine=" + enabled + " bound=" + bound + " body=" + nativeCalls + " idle=" + idleVisits
+                + " heatVisits=" + heatVisits + " brewCanceled=" + cancellations
                 + lids.counts() + cooking.counts() + transfers.counts() + playback.counts() + transients.counts()
                 + (thermal == null ? "" : thermal.counts()) + (kitchen == null ? "" : kitchen.counts())
                 + (alias == null ? "" : alias.counts())

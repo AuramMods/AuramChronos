@@ -230,8 +230,8 @@ public final class MachineEngine extends EventOrder<TickingBlockEntity> {
         if (session == null || !session.enabled) return false;
         var port = session.catalog.ports().get(key);
         if (!session.allows(port) || !(port.fields() instanceof Machines.Event<?, ?, ?>)) return false;
-        boolean applied = port.transition(input) != null;
         var trace = trace(level);
+        boolean applied = port.transition(input, trace == null ? null : trace::refused) != null;
         if (trace != null) trace.result(key, applied);
         if (!applied) return false;
         engine.hosted.merge(key, 1L, Long::sum);
@@ -324,7 +324,7 @@ public final class MachineEngine extends EventOrder<TickingBlockEntity> {
         var mode = session.mode;
         var trace = trace(world);
         long start = trace == null ? 0 : System.nanoTime();
-        var interval = port.transition(entity);
+        var interval = port.transition(entity, trace == null ? null : trace::refused);
         var listener = trace == null ? null : trace.transition(entity, port, interval, session.network, start);
         if (interval == null) return port.source() == Machines.Source.AUTHORED;
         if (interval != Interval.Rest.NEXT_TURN && mode == session.mode && generation == session.catalog && !entity.isRemoved()

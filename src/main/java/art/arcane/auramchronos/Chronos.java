@@ -518,7 +518,10 @@ public final class Chronos {
             var outcome = orders.sort(new SensorBinding.View(observer, candidates, comparator), server.getTickCount(), nativeSort);
             reason = outcome.reason();
             timing = outcome.timing();
-            if (trace != null) trace.result(entry.key(), outcome.applied());
+            if (trace != null) {
+                trace.result(entry.key(), outcome.applied());
+                if (!outcome.applied()) trace.refused(entry.key(), reason);
+            }
             if (!outcome.applied()) nativeSort.call(candidates, comparator);
             if (reason.equals("mismatch")) {
                 disable(site);

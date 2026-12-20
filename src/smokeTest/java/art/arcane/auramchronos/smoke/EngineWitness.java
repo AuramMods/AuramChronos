@@ -15,7 +15,7 @@ import java.util.Map;
 
 final class EngineWitness {
     private record Key(String type, String target, String operation) {}
-    private enum Mode { MODEL, BOUNDARY, STORAGE }
+    private enum Mode { MODEL, BOUNDARY, MIXED, STORAGE }
     private record Evidence(Key key, String fixture, List<String> cases, Mode mode, String hostEffect, Counts original, Counts engine) {}
     static final class Counts {
         int observed, bound, bodies;
@@ -38,6 +38,10 @@ final class EngineWitness {
 
     Counts boundary(BlockEntity owner, Object fixture, String hostEffect, String... cases) {
         return record(owner, fixture, Mode.BOUNDARY, hostEffect, cases);
+    }
+
+    Counts mixed(BlockEntity owner, Object fixture, String hostEffect, String... cases) {
+        return record(owner, fixture, Mode.MIXED, hostEffect, cases);
     }
 
     void storage(BlockEntity owner, Object fixture, String... cases) {
@@ -80,6 +84,9 @@ final class EngineWitness {
         for (var row : records.values()) {
             boolean valid = switch (row.mode) {
                 case STORAGE -> row.original.bound == 0 && row.engine.bound == 0 && row.original.bodies == 0 && row.engine.bodies == 0;
+                case MIXED -> row.original.bound > row.engine.bound && row.engine.bound > 0
+                        && row.original.bodies > row.engine.bodies && row.engine.bodies > 0
+                        && row.original.count(row.hostEffect) > 0 && row.original.count(row.hostEffect) == row.engine.count(row.hostEffect);
                 case MODEL, BOUNDARY -> row.original.bound > 0 && row.original.bodies > 0 && row.engine.bound > 0
                         && row.engine.bodies == (row.mode == Mode.MODEL ? 0 : row.engine.count(row.hostEffect));
             };

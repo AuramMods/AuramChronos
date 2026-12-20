@@ -52,7 +52,7 @@ class EventOrder<Entry> extends AbstractList<Entry> {
         private final Slot<Entry> slot;
         private final long chunk;
         private final Clock clock;
-        private final boolean absolute;
+        private final Long alarm;
         private final long due;
         private long applied;
         private Interval.Running model;
@@ -67,7 +67,11 @@ class EventOrder<Entry> extends AbstractList<Entry> {
         Ticket(long chunk, Interval interval) {
             this.slot = current;
             this.chunk = chunk;
-            absolute = interval instanceof Interval.AtTime;
+            if (interval instanceof Interval.Earlier earlier) {
+                alarm = earlier.gameTime();
+                interval = earlier.eligible();
+            } else alarm = interval instanceof Interval.AtTime at ? Long.valueOf(at.gameTime()) : null;
+            if (alarm != null) calendar.computeIfAbsent(alarm, ignored -> new LinkedHashSet<>()).add(this);
             if (interval instanceof Interval.Running || interval instanceof Interval.Ordered) {
                 int deadline;
                 if (interval instanceof Interval.Ordered ordered) {
@@ -87,10 +91,6 @@ class EventOrder<Entry> extends AbstractList<Entry> {
                 clock.waiting++;
                 applied = clock.time;
                 due = Long.MAX_VALUE;
-            } else if (interval instanceof Interval.AtTime event) {
-                clock = null;
-                due = event.gameTime();
-                calendar.computeIfAbsent(due, ignored -> new LinkedHashSet<>()).add(this);
             } else {
                 clock = null;
                 due = 0;
@@ -165,10 +165,11 @@ class EventOrder<Entry> extends AbstractList<Entry> {
                     if (bucket.isEmpty()) clock.events.remove(due);
                 }
                 if (clock.empty()) running.remove(chunk);
-            } else if (absolute) {
-                var bucket = calendar.get(due);
+            }
+            if (alarm != null) {
+                var bucket = calendar.get(alarm);
                 bucket.remove(this);
-                if (bucket.isEmpty()) calendar.remove(due);
+                if (bucket.isEmpty()) calendar.remove(alarm);
             }
             release(cause);
         }
@@ -269,7 +270,8 @@ class EventOrder<Entry> extends AbstractList<Entry> {
         deadlines.sort(java.util.Comparator.comparingLong(ticket -> ticket.slot.order()));
         for (var ticket : deadlines) {
             if (!ticket.pending) continue;
-            ticket.invalidate(!ticket.absolute ? "deadline" : discontinuity ? "clock-change" : "game-time");
+            boolean alarm = ticket.alarm != null && (discontinuity || ticket.alarm <= lastTime);
+            ticket.invalidate(!alarm ? "deadline" : discontinuity ? "clock-change" : "game-time");
             transitions++;
         }
     }

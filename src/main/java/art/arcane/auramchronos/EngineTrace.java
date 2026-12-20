@@ -32,7 +32,7 @@ final class EngineTrace {
                 String action, int priority) {}
     record Binding(String target, String type, String implementation, String base, String registration) {}
     record Coverage(Operations.Key key, String family, String source, long applied, long fallback, String reason,
-                    String implementation, String clock) {}
+                    String implementation, String clock, Map<String, Long> reasons) {}
 
     private final MinecraftServer server;
     private final int limit;
@@ -40,6 +40,8 @@ final class EngineTrace {
     private final List<Edge> edges = new ArrayList<>();
     private final Map<String, Binding> bindings = new HashMap<>();
     private final Map<Operations.Key, long[]> activity = new HashMap<>();
+    private final Map<Operations.Key, Map<String, Long>> refusals = new HashMap<>();
+    private int reasonCount;
     private long dropped;
 
     EngineTrace(MinecraftServer server, int limit) {
@@ -61,6 +63,16 @@ final class EngineTrace {
         activity.computeIfAbsent(key, ignored -> new long[2])[applied ? 0 : 1]++;
     }
 
+    void refused(Operations.Key key, String reason) {
+        var reasons = refusals.get(key);
+        if (reasonCount >= limit && (reasons == null || !reasons.containsKey(reason))) { dropped++; return; }
+        if (reasons == null) {
+            reasons = new HashMap<>();
+            refusals.put(key, reasons);
+        }
+        if (reasons.merge(reason, 1L, Long::sum) == 1) reasonCount++;
+    }
+
     EventOrder.Listener transition(BlockEntity owner, Machines.Port<?, ?, ?> port, Interval interval,
                                    MachineNetwork network, long start) {
         result(port.key(), interval != null);
@@ -72,12 +84,13 @@ final class EngineTrace {
         var group = network.group(owner);
         double range = Chronos.distance(level, pos);
         var state = interval instanceof Interval.Ordered ? "ordered" : interval instanceof Interval.Running ? "running" : interval instanceof Interval.Waiting ? "waiting"
-                : interval instanceof Interval.AtTime ? "calendar" : interval == Interval.Rest.UNTIL_INPUT ? "idle"
+                : interval instanceof Interval.Earlier ? "dual-clock" : interval instanceof Interval.AtTime ? "calendar" : interval == Interval.Rest.UNTIL_INPUT ? "idle"
                 : interval == null ? "host" : "next-turn";
         Long next = null;
         if (interval instanceof Interval.Running running) next = (long) running.deadline();
         if (interval instanceof Interval.Ordered ordered) next = (long) ordered.deadline();
         if (interval instanceof Interval.AtTime at) next = at.gameTime();
+        if (interval instanceof Interval.Earlier earlier) next = earlier.gameTime();
         var change = new Change(server.getTickCount(), start, System.nanoTime(), location, port.key().target(),
                 port.family().name(), access.auramchronos$revision(), state, "transition", next, 0, 0,
                 Double.isFinite(range) ? range : null, group == null ? 0 : group.priority());
@@ -108,10 +121,11 @@ final class EngineTrace {
             long[] counts = activity.get(port.key());
             coverage.add(new Coverage(port.key(), port.family().name(), port.source().name(),
                     counts == null ? 0 : counts[0], counts == null ? 0 : counts[1], null,
-                    port.fields().type().getName(), port.traits().clock().name()));
+                    port.fields().type().getName(), port.traits().clock().name(),
+                    Map.copyOf(refusals.getOrDefault(port.key(), Map.of()))));
         }
         catalog.rejected().forEach((key, reason) -> {
-            if (coverage.size() < limit) coverage.add(new Coverage(key, null, "REJECTED", 0, 0, reason, null, null));
+            if (coverage.size() < limit) coverage.add(new Coverage(key, null, "REJECTED", 0, 0, reason, null, null, Map.of()));
         });
         return Map.of("schema", 1, "generation", catalog.generation(), "changes", List.copyOf(changes),
                 "edges", List.copyOf(edges), "bindings", List.copyOf(bindings.values()), "coverage", List.copyOf(coverage),

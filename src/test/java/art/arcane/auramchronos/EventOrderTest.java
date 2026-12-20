@@ -63,6 +63,28 @@ public class EventOrderTest {
         assertEquals(0L, order.counts().get("advancingChunks").longValue());
     }
 
+    @Test public void earlierOfCalendarAndEligibleTimeReleasesBothIndexesExactlyOnce() {
+        for (int deadline : List.of(2, 3, 30)) {
+            var order = new EventOrder<String>();
+            order.add("brew");
+            order.dispatch(chunk -> true, 100).next();
+            var earned = new AtomicInteger();
+            var releases = new AtomicInteger();
+            var handle = order.schedule(7, new Interval.Earlier(new Interval.Running(deadline, earned::addAndGet), 104));
+            handle.onRelease(releases::incrementAndGet);
+            assertFalse(order.dispatch(chunk -> false, 101).hasNext());
+            assertFalse(order.dispatch(chunk -> true, 102).hasNext());
+            assertEquals(deadline == 2, order.dispatch(chunk -> true, 103).hasNext());
+            assertEquals("brew", order.dispatch(chunk -> true, 104).next());
+            assertEquals(Math.min(2, deadline - 1), earned.get());
+            assertEquals(1, releases.get());
+            assertEquals(1L, order.counts().get("transitions").longValue());
+            assertEquals(0L, order.counts().get("advancingChunks").longValue());
+            order.schedule(7, Interval.Rest.UNTIL_INPUT);
+            assertFalse(order.dispatch(chunk -> true, 500).hasNext());
+        }
+    }
+
     @Test public void releaseCanWakePeersAtSameDeadlineAndInOtherChunks() {
         var order = new EventOrder<String>();
         order.addAll(List.of("source", "peer", "remote", "calendar", "second calendar"));

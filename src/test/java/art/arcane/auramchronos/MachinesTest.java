@@ -75,4 +75,25 @@ public class MachinesTest {
             assertEquals(Interval.Rest.UNTIL_INPUT, port.transition(new int[1]));
         }
     }
+
+    @Test public void refusalRunsOnceBeforeReadingOrMutating() {
+        var key = block("demo:limited");
+        var steps = new java.util.ArrayList<String>();
+        var fields = new Machines.Fields<int[], Integer, Integer>() {
+            public Class<int[]> type() { return int[].class; }
+            public Traits hooks() { return BASIC; }
+            public String reject(int[] storage) { steps.add("check"); return storage[0] == 0 ? "empty" : null; }
+            public Integer read(int[] storage) { steps.add("read"); return storage[0]; }
+            public Interval commit(int[] storage, Integer result) { steps.add("apply"); return Interval.Rest.UNTIL_INPUT; }
+        };
+        var port = new Machines.Port<>(key, Machines.Source.ADAPTED, FAMILY, BASIC, fields);
+        var trace = new EngineTrace(null, 10);
+        assertNull(port.transition(new int[1], trace::refused));
+        assertNull(port.transition(new long[1], trace::refused));
+        assertEquals(Interval.Rest.UNTIL_INPUT, port.transition(new int[]{3}, trace::refused));
+        assertEquals(java.util.List.of("check", "check", "read", "apply"), steps);
+        var catalog = new Machines.Catalog(1, java.util.Map.of(key, port), java.util.Map.of());
+        var coverage = (java.util.List<?>) trace.snapshot(catalog).get("coverage");
+        assertEquals(java.util.Map.of("empty", 1L, "runtime-type", 1L), ((EngineTrace.Coverage) coverage.get(0)).reasons());
+    }
 }

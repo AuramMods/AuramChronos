@@ -4,6 +4,7 @@ import art.arcane.auramchronos.Chronos;
 import art.arcane.auramchronos.Cooking;
 import art.arcane.auramchronos.FurnaceServices;
 import art.arcane.auramchronos.MachineEngine;
+import art.arcane.auramchronos.api.Inputs;
 import art.arcane.auramchronos.api.Interval;
 import net.minecraft.core.NonNullList;
 import net.minecraft.core.RegistryAccess;
@@ -39,6 +40,7 @@ import org.spongepowered.asm.mixin.Unique;
 
 @Mixin(AbstractFurnaceBlockEntity.class)
 abstract class ChronosFurnace implements Cooking.Heat<Cooking.Oven> {
+    @Unique private long auramchronos$blockedAt = -1;
     @Shadow int litTime;
     @Shadow int cookingProgress;
     @Shadow int cookingTotalTime;
@@ -63,6 +65,21 @@ abstract class ChronosFurnace implements Cooking.Heat<Cooking.Oven> {
     @Inject(method = "isLit", at = @At("HEAD"))
     private void auramchronos$lit(CallbackInfoReturnable<Boolean> info) { MachineEngine.observe(this); }
 
+    @Unique private static boolean auramchronos$fixed(Recipe<?> recipe) {
+        return recipe != null && (recipe.getClass() == SmeltingRecipe.class
+                || recipe.getClass() == SmokingRecipe.class || recipe.getClass() == BlastingRecipe.class);
+    }
+
+    @WrapOperation(method = "serverTick", at = @At(value = "INVOKE", ordinal = 0,
+            target = "Lnet/minecraft/world/level/block/entity/AbstractFurnaceBlockEntity;canBurn(Lnet/minecraft/core/RegistryAccess;Lnet/minecraft/world/item/crafting/Recipe;Lnet/minecraft/core/NonNullList;I)Z"))
+    private static boolean auramchronos$ignition(AbstractFurnaceBlockEntity oven, RegistryAccess registries,
+            Recipe<?> recipe, NonNullList<ItemStack> inventory, int size, Operation<Boolean> original) {
+        boolean possible = original.call(oven, registries, recipe, inventory, size);
+        if (MachineEngine.INSTALLED && !possible && !inventory.get(2).isEmpty() && auramchronos$fixed(recipe))
+            ((ChronosFurnace) (Object) oven).auramchronos$blockedAt = Inputs.revision(oven);
+        return possible;
+    }
+
     @Override public Cooking.Oven auramchronos$heat() {
         var machine = (AbstractFurnaceBlockEntity) (Object) this;
         boolean input = !items.get(0).isEmpty();
@@ -71,8 +88,7 @@ abstract class ChronosFurnace implements Cooking.Heat<Cooking.Oven> {
             return new Cooking.Oven(litTime, cookingProgress, cookingTotalTime, supplied, input, true);
         var world = machine.getLevel();
         var recipe = quickCheck.getRecipeFor(machine, world).orElse(null);
-        boolean stable = recipe != null && (recipe.getClass() == SmeltingRecipe.class
-                || recipe.getClass() == SmokingRecipe.class || recipe.getClass() == BlastingRecipe.class);
+        boolean stable = auramchronos$fixed(recipe);
         boolean valid = canBurn(world.registryAccess(), recipe, items, machine.getMaxStackSize());
         return new Cooking.Oven(litTime, cookingProgress, cookingTotalTime, supplied, valid, stable);
     }
@@ -81,7 +97,10 @@ abstract class ChronosFurnace implements Cooking.Heat<Cooking.Oven> {
         var machine = (AbstractFurnaceBlockEntity) (Object) this;
         boolean heating = run.phase() == Cooking.Phase.HEATING;
         if (run.phase() == Cooking.Phase.CALLBACK) {
+            auramchronos$blockedAt = -1;
             AbstractFurnaceBlockEntity.serverTick(machine.getLevel(), machine.getBlockPos(), machine.getBlockState(), machine);
+            if (litTime == 0 && cookingProgress == 0 && auramchronos$blockedAt == Inputs.revision(machine))
+                return Interval.Rest.UNTIL_INPUT;
             return Interval.Rest.NEXT_TURN;
         }
         if (run.phase() == Cooking.Phase.IDLE) {

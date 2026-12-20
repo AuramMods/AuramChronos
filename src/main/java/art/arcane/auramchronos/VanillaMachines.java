@@ -19,8 +19,25 @@ import static art.arcane.auramchronos.api.Machines.block;
 import static art.arcane.auramchronos.api.Operations.*;
 
 public final class VanillaMachines {
-    public record Brew(int time, int fuel, boolean powder, boolean possible, boolean sameIngredient) {}
-    public enum Brewing { REFUEL, START, CONTINUE, CANCEL, IDLE }
+    public record Brew(int time, int fuel, boolean powder, boolean possible, boolean sameIngredient, boolean callback) {
+        public Brew(int time, int fuel, boolean powder, boolean possible, boolean sameIngredient) {
+            this(time, fuel, powder, possible, sameIngredient, false);
+        }
+    }
+    public enum Brewing { REFUEL, START, CONTINUE, CANCEL, IDLE, CALLBACK }
+    public record Fire(int period, int capacity) {
+        public static final Fire OFF = new Fire(1, Integer.MIN_VALUE);
+
+        public boolean due(long time, int fuel) { return fuel < capacity && time % period == 0; }
+
+        public Interval schedule(long time, int fuel, int remaining, java.util.function.IntConsumer advance) {
+            if (remaining == 1) return Interval.Rest.NEXT_TURN;
+            var active = remaining > 1 ? new Interval.Running(remaining, advance) : null;
+            if (fuel >= capacity) return active == null ? Interval.Rest.UNTIL_INPUT : active;
+            long next = time + period - Math.floorMod(time, period);
+            return active == null ? new Interval.AtTime(next) : new Interval.Earlier(active, next);
+        }
+    }
     public interface Bottles {
         String auramchronos$rejectBrew();
         Brew auramchronos$brew(boolean allowRefill);
@@ -29,6 +46,7 @@ public final class VanillaMachines {
     }
 
     public static Brewing brew(Brew input) {
+        if (input.callback || input.time == 1) return Brewing.CALLBACK;
         if (input.fuel <= 0 && input.powder) return Brewing.REFUEL;
         if (input.time > 0) return input.possible && input.sameIngredient ? Brewing.CONTINUE : Brewing.CANCEL;
         return input.possible && input.fuel > 0 ? Brewing.START : Brewing.IDLE;
