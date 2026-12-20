@@ -184,9 +184,8 @@ public final class Chronos {
         operation.binding().apply(view, delta);
         return true;
     }
-    private final Operations.Bound<SensorBinding.View, art.arcane.auramchronos.api.DistanceOrder.Input,
-            art.arcane.auramchronos.api.DistanceOrder.Order> items = SensorBinding.register(catalog, true),
-            living = SensorBinding.register(catalog, false);
+    private final EntityModels entities;
+    private final Operations.Bound<SensorBinding.View, Input, Order> items, living;
     private final String session = UUID.randomUUID().toString();
     private final Map<Long, Subject> subjects = new HashMap<>();
     private final EnumMap<Site, Stats> stats = new EnumMap<>(Site.class);
@@ -199,7 +198,7 @@ public final class Chronos {
 
     private NavigationCensus navigation;
     private PoiColumns poi;
-    private ForageOrders forage;
+    private ForageOrders forage, perception;
     private ExplorerBands.Cache maps;
     private SurfacePlan.Cache survey;
 
@@ -241,7 +240,8 @@ public final class Chronos {
     }
 
     GroundEngine ground() {
-        if (ground == null) ground = new GroundEngine(this, catalog, lane, limit, !groundTables(memo, burst, workers, mode(Site.ROUTES)),
+        if (ground == null) ground = new GroundEngine(this, entities == null ? GroundBinding.register(catalog) : entities.ground,
+                lane, limit, !groundTables(memo, burst, workers, mode(Site.ROUTES)),
                 groundMode() == Mode.SHADOW, burst);
         return ground;
     }
@@ -270,6 +270,7 @@ public final class Chronos {
         if (runtime == null || event.getUpdateCause() != TagsUpdatedEvent.UpdateCause.SERVER_DATA_LOAD) return;
         if (runtime.ground != null) runtime.ground.invalidate(null, runtime.server.getTickCount());
         if (runtime.forage != null) runtime.forage.clear();
+        if (runtime.perception != null) runtime.perception.clear();
         if (runtime.routes != null) runtime.routes.clear();
     }
 
@@ -287,6 +288,9 @@ public final class Chronos {
 
     private Chronos(MinecraftServer server, Mode mode, int limit, PredictionLane.Limits limits) {
         this.server = server;
+        entities = MachineEngine.INSTALLED ? MachineEngine.entities(server) : null;
+        items = entities == null ? SensorBinding.register(catalog, true) : entities.items;
+        living = entities == null ? SensorBinding.register(catalog, false) : entities.living;
         this.lane = new PredictionLane(limits, limit);
         production = new MachineBatches(lane);
         workers = limits.workers();
@@ -309,7 +313,11 @@ public final class Chronos {
         int count = Integer.getInteger("auramchronos.workers", Math.min(4, Runtime.getRuntime().availableProcessors() / 2));
         var runtime = start(server, Mode.APPLY, Integer.getInteger("auramchronos.capture", 0),
                 PredictionLane.Limits.defaults(Math.max(0, Math.min(32, count))));
-        runtime.modes.replaceAll((site, prior) -> site == Site.PRODUCTION ? Mode.APPLY : Mode.OFF);
+        runtime.modes.replaceAll((site, prior) -> switch (site) {
+            case PRODUCTION, LIVING, FORAGE, GROUND -> Mode.APPLY;
+            default -> Mode.OFF;
+        });
+        runtime.burst = true;
     }
 
     public static Chronos start(MinecraftServer server, Mode mode, int limit, PredictionLane.Limits limits) {
@@ -318,6 +326,7 @@ public final class Chronos {
         if (old != null) {
             if (old.poi != null) old.poi.close();
             if (old.forage != null) old.forage.clear();
+            if (old.perception != null) old.perception.clear();
             if (old.routes != null) old.routes.clear();
             old.lane.close();
         }
@@ -330,8 +339,10 @@ public final class Chronos {
 
     public static Chronos current(Level level, Site site) {
         Chronos runtime = OWNER.get();
-        return runtime != null && runtime.modes.get(site) != Mode.OFF && level instanceof ServerLevel world
-                && runtime.server == world.getServer() ? runtime : null;
+        if (runtime == null || runtime.modes.get(site) == Mode.OFF || !(level instanceof ServerLevel world)
+                || runtime.server != world.getServer()) return null;
+        var operation = runtime.entities == null ? null : runtime.entities.operation(site);
+        return operation == null || MachineEngine.active(runtime.server, operation) ? runtime : null;
     }
 
     @SubscribeEvent
@@ -352,11 +363,20 @@ public final class Chronos {
         if (MachineEngine.INSTALLED) runtime.production.prepare(now);
         else runtime.forecasts.prepare(runtime.lane, now);
         if (runtime.forage != null) runtime.forage.prepare(now);
+        if (runtime.perception != null) runtime.perception.prepare(now);
         if (runtime.routes != null) runtime.routes.prepare(now);
         runtime.lane.dispatch();
     }
 
     public boolean recording() { return spans.size() < limit; }
+
+    void entityCounts(Map<String, Long> counts) {
+        for (var site : List.of(Site.FORAGE, Site.LIVING)) {
+            String prefix = site.name().toLowerCase(java.util.Locale.ROOT) + ".";
+            stats.get(site).outcomes.forEach((reason, total) -> counts.put(prefix + reason, total));
+        }
+        if (ground != null) counts.put("terrain.accepted", ground.consumed());
+    }
     boolean capturing() { return limit > 0; }
 
     void recordPark(Level level, BlockPos pos, Object machine, TickOrder.Wake wake, long start, String operation, String state) {
@@ -420,6 +440,7 @@ public final class Chronos {
         if (poi != null) result.put("poi", poi.snapshot());
         if (MachineEngine.INSTALLED) result.put("production", production.counts());
         if (forage != null) result.put("forage", forage.snapshot());
+        if (perception != null) result.put("perception", perception.snapshot());
         if (capturing()) result.put("admissions", lane.admissions());
         if (routes != null) result.put("routes", routes.snapshot());
         if (mode(Site.RANGE) != Mode.OFF) result.put("range", rangeCounts.snapshot());
@@ -523,15 +544,21 @@ public final class Chronos {
         var entry = site == Site.LIVING ? living : items;
         String reason = "native";
         PredictionLane.Timing timing = null;
-        if (site == Site.FORAGE && mode(site) != Mode.OBSERVE && catalog.active(entry)) {
-            if (forage == null) forage = new ForageOrders(lane, items, mode(site) == Mode.SHADOW);
-            var outcome = forage.sort(new SensorBinding.View(observer, candidates, comparator), server.getTickCount(), nativeSort);
+        if ((site == Site.FORAGE || site == Site.LIVING && entities != null) && mode(site) != Mode.OBSERVE
+                && (entities != null || catalog.active(entry))) {
+            var orders = site == Site.LIVING ? perception : forage;
+            if (orders == null) {
+                orders = new ForageOrders(lane, entry, site, mode(site) == Mode.SHADOW);
+                if (site == Site.LIVING) perception = orders;
+                else forage = orders;
+            }
+            var outcome = orders.sort(new SensorBinding.View(observer, candidates, comparator), server.getTickCount(), nativeSort);
             reason = outcome.reason();
             timing = outcome.timing();
             if (!outcome.applied()) nativeSort.call(candidates, comparator);
             if (reason.equals("mismatch")) {
                 disable(site);
-                forage.clear();
+                orders.clear();
             }
         } else if (modes.get(site) == Mode.APPLY && site == Site.ITEMS && catalog.active(entry)) {
             var view = new SensorBinding.View(observer, candidates, comparator);

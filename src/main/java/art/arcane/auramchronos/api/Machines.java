@@ -28,6 +28,18 @@ public final class Machines {
         }
     }
 
+    public record Product<Live, State, Action>(Bound<Live, State, Action> operation) implements Event<Live, State, Action> {
+        public Class<Live> type() { return operation.binding().type(); }
+        public Traits hooks() { return operation.traits(); }
+        public String reject(Live live) { return operation.inspect(live); }
+        public State read(Live live) { return operation.binding().capture(live); }
+        public void apply(Live live, Action result) { operation.binding().apply(live, result); }
+    }
+
+    public <Live, State, Action> void product(int schema, Bound<Live, State, Action> operation) {
+        variant(schema, operation.key(), null, Source.ADAPTED, operation.family(), operation.traits(), new Product<>(operation));
+    }
+
     public record Port<Live, State, Action>(Key key, Source source, Family<State, Action> family,
                                              Traits traits, Fields<Live, State, Action> fields) {
         public String reject(Object live) {

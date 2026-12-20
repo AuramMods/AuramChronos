@@ -18,6 +18,7 @@ final class ForageOrders {
     private final PredictionLane lane;
     private final Operations.Bound<SensorBinding.View, Input, Order> items;
     private final Source source;
+    private record Reservation(Source source, long observer) {}
     private WeakReference<Cloud> recent = new WeakReference<>(null);
     private int points;
     private long prepared, shared, captureNanos, dispatchNanos, validationNanos, inlineNanos, installNanos;
@@ -63,10 +64,10 @@ final class ForageOrders {
         }
     }
 
-    ForageOrders(PredictionLane lane, Operations.Bound<SensorBinding.View, Input, Order> items, boolean shadow) {
+    ForageOrders(PredictionLane lane, Operations.Bound<SensorBinding.View, Input, Order> items, Chronos.Site site, boolean shadow) {
         this.lane = lane;
         this.items = items;
-        source = new Source("FORAGE", shadow ? Purpose.SHADOW : Purpose.LIVE);
+        source = new Source(site.name(), shadow ? Purpose.SHADOW : Purpose.LIVE);
     }
 
     private static Area area(Villager observer) {
@@ -92,7 +93,7 @@ final class ForageOrders {
     private Forecast<Input, Order> submit(Scan scan, Priority priority) {
         Villager observer = scan.owner.get();
         if (observer == null) return null;
-        scan.forecast = lane.offerForecast(scan.input.observer().lifetime(), scan.due - 1, priority, 1024 + scan.input.candidates().size() * 96,
+        scan.forecast = lane.offerForecast(new Reservation(source, scan.input.observer().lifetime()), scan.due - 1, priority, 1024 + scan.input.candidates().size() * 96,
                 items.family().behavior(), () -> scan.cloud.forObserver(SensorBinding.point(observer)));
         scan.declined = scan.forecast == null;
         if (!scan.declined) prepared++;
@@ -101,7 +102,7 @@ final class ForageOrders {
 
     private void release(Scan scan) {
         var ticket = scan.ticket();
-        if (ticket != null) lane.retire(scan.input.observer().lifetime(), ticket);
+        if (ticket != null) lane.retire(new Reservation(source, scan.input.observer().lifetime()), ticket);
         points -= scan.input.candidates().size();
     }
 
@@ -125,7 +126,7 @@ final class ForageOrders {
         long key = SensorBinding.id(observer);
         Scan previous = scans.remove(key);
         try {
-            String rejection = count < 256 ? "small" : count > 2048 ? "large" : items.inspect(view);
+            String rejection = count < (MachineEngine.INSTALLED ? 8 : 256) ? "small" : count > 2048 ? "large" : items.inspect(view);
             if (rejection != null) return new Result(false, rejection, null);
             long start = System.nanoTime();
             Point point = SensorBinding.point(observer);
@@ -178,8 +179,8 @@ final class ForageOrders {
                 }
                 reason = timing == null ? "matched" : "worker-matched";
             } else {
+                if (timing != null && !lane.consume(new Reservation(source, key), job)) return new Result(false, "retired", null);
                 items.binding().apply(view, order);
-                if (timing != null) lane.consume(key, job);
             }
             installNanos += System.nanoTime() - start;
             int retained = points - (previous == null ? 0 : previous.input.candidates().size());

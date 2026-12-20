@@ -510,6 +510,12 @@ public final class ChronosLab {
     }
 
     @SubscribeEvent(priority = EventPriority.HIGHEST)
+    public static void levelTick(TickEvent.LevelTickEvent event) {
+        if (engine != null && event.phase == TickEvent.Phase.START && event.level instanceof ServerLevel world)
+            engine.levelTick(world);
+    }
+
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void before(TickEvent.ServerTickEvent event) throws IOException {
         if (engine != null && event.phase == TickEvent.Phase.START) engine.before(event.getServer().overworld());
         if (lab != null && event.phase == TickEvent.Phase.START) lab.begin(event.getServer());

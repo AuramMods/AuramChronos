@@ -62,6 +62,7 @@ public final class MachineEngine extends EventOrder<TickingBlockEntity> {
 
     private static final class Session {
         final Machines definitions = new Machines();
+        final EntityModels entities = INSTALLED ? new EntityModels(definitions) : null;
         MachineNetwork network = new MachineNetwork();
         final boolean authored;
         Machines.Catalog catalog;
@@ -85,6 +86,18 @@ public final class MachineEngine extends EventOrder<TickingBlockEntity> {
     private Session session() {
         if (session == null) session = servers.get(world.getServer());
         return session;
+    }
+
+    static EntityModels entities(MinecraftServer server) {
+        var session = servers.get(server);
+        return session == null ? null : session.entities;
+    }
+
+    static boolean active(MinecraftServer server, Operations.Bound<?, ?, ?> operation) {
+        var session = servers.get(server);
+        if (session == null || !session.enabled) return false;
+        var port = session.catalog.ports().get(operation.key());
+        return port != null && port.fields() instanceof Machines.Product<?, ?, ?> product && product.operation() == operation;
     }
 
     @SubscribeEvent public static void starting(ServerAboutToStartEvent event) {
@@ -146,7 +159,10 @@ public final class MachineEngine extends EventOrder<TickingBlockEntity> {
         counts.put("generation", engine.session().catalog.generation());
         engine.session().network.counts(counts);
         var runtime = Chronos.owner(engine.world.getServer());
-        if (runtime != null) runtime.production.counts().forEach((key, count) -> counts.put("production." + key, count));
+        if (runtime != null) {
+            runtime.production.counts().forEach((key, count) -> counts.put("production." + key, count));
+            runtime.entityCounts(counts);
+        }
         engine.hosted.forEach((key, count) -> counts.merge("event." + key.operation(), count, Long::sum));
         return counts;
     }

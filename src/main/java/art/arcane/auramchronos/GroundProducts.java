@@ -67,6 +67,7 @@ final class GroundProducts {
     }
 
     Product get(Tile tile) { return cache.get(tile); }
+    long consumed() { return distinct; }
 
     boolean hot(Tile tile, int tick) {
         if (tick != demandTick) {

@@ -5,7 +5,6 @@ import art.arcane.auramchronos.api.Operations;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.npc.Villager;
-import net.minecraft.world.item.Items;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -48,8 +47,6 @@ final class SensorBinding implements Binding<SensorBinding.View, Input, Order> {
             if (candidate.isRemoved() || candidate.level() != view.observer.level()) return "lifetime";
             if (items) {
                 if (candidate.getClass() != ItemEntity.class) return "item-type";
-                var stack = ((ItemEntity) candidate).getItem();
-                if (!stack.is(Items.CARROT) || stack.hasTag()) return "stack";
             } else if (candidate.getClass() != Villager.class) return "living-type";
         }
         return null;

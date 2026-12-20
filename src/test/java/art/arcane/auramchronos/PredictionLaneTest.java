@@ -86,8 +86,9 @@ public class PredictionLaneTest {
                     priority -> priority, (key, priority) -> lane.offerForecast(key, 23, priority, 1, value -> value, () -> 1));
             lane.dispatch();
             var group = lane.admissions().groups().get(3);
-            assertEquals(List.of(3, 2, 1, 0), group.stream().map(Admission::arrival).toList());
-            assertEquals(List.of(0, 3, 0, 0), group.stream().map(Admission::misses).toList());
+            assertEquals(List.of(2, 3, 1, 0), group.stream().map(Admission::arrival).toList());
+            assertEquals(List.of(3, 0, 0, 0), group.stream().map(Admission::misses).toList());
+            assertNotNull(group.get(0).queued());
             assertNotNull(group.get(1).queued());
             assertNull(group.get(2).queued());
         }

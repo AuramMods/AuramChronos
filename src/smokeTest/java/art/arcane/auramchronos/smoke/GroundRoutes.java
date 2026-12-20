@@ -59,7 +59,7 @@ final class GroundRoutes {
         ChronosLab.commands(server, "off");
     }
 
-    private static Villager probe(ServerLevel world, BlockPos start) {
+    static Villager probe(ServerLevel world, BlockPos start) {
         var mob = new Villager(EntityType.VILLAGER, world);
         mob.moveTo(start.getX() + .5, start.getY(), start.getZ() + .5, 0, 0);
         mob.setOnGround(true);
@@ -67,7 +67,7 @@ final class GroundRoutes {
         return mob;
     }
 
-    private static List<String> exercise(ServerLevel world, BlockPos center) {
+    static List<String> exercise(ServerLevel world, BlockPos center) {
         var rows = new ArrayList<String>();
         var mob = probe(world, center.west(6));
         var navigation = mob.getNavigation();
@@ -161,7 +161,7 @@ final class GroundRoutes {
         }
     }
 
-    private static void record(List<String> rows, String label, Villager mob, Path path) {
+    static void record(List<String> rows, String label, Villager mob, Path path) {
         var brain = mob.getBrain();
         rows.add(label + "," + mob.getNavigation().getTargetPos() + "," + brain.getMemory(MemoryModuleType.WALK_TARGET)
                 .map(walk -> walk.getTarget().currentBlockPosition()) + "," + brain.hasMemoryValue(MemoryModuleType.PATH)

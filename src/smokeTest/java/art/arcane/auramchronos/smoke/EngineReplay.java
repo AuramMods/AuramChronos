@@ -34,6 +34,7 @@ public final class EngineReplay {
     private final EngineAliasReplay alias = net.minecraftforge.fml.ModList.get().isLoaded("entangled") ? new EngineAliasReplay() : null;
     private final EngineGridReplay grid;
     private final EngineBatchReplay batches;
+    private final EngineEntityReplay entities = new EngineEntityReplay();
     private BrewingStandBlockEntity stand, interrupted, idle;
     private ShulkerBoxBlockEntity box;
     private BlockEntity detector;
@@ -126,6 +127,10 @@ public final class EngineReplay {
         if (turn == 150) interrupted.setItem(3, new ItemStack(Items.NETHER_WART));
         if (turn == 200) PotionUtils.setPotion(interrupted.getItem(0), Potions.EMPTY);
         if (turn == 300) idle.setItem(4, new ItemStack(Items.BLAZE_POWDER));
+    }
+
+    void levelTick(ServerLevel world) {
+        if (started && world == world.getServer().overworld()) entities.before(world, turn, enabled);
     }
 
     void after(ServerLevel world) throws IOException {

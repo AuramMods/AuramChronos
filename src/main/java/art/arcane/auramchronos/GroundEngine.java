@@ -38,18 +38,19 @@ final class GroundEngine {
     record Search(long request, long subject, String caller, int tick) {}
     private record Use(Search search, int slot, long time, Tile tile, long job, Revision source, String reason, int calls) {}
 
-    GroundEngine(Chronos runtime, Operations catalog, PredictionLane lane, int limit, boolean lazy, boolean shadow, boolean burst) {
+    GroundEngine(Chronos runtime, Operations.Bound<View, Patch, Table> operation, PredictionLane lane, int limit,
+                 boolean lazy, boolean shadow, boolean burst) {
         this.runtime = runtime;
         this.limit = limit;
         this.lazy = lazy;
         this.shadow = shadow;
         this.burst = burst;
-        operation = GroundBinding.register(catalog);
-        if (!catalog.active(operation)) throw new IllegalStateException("Invalid ground operation");
+        this.operation = operation;
         products = new GroundProducts(lane, operation.family().behavior(), limit);
     }
 
     void expire(int tick) { products.expire(tick); }
+    long consumed() { return products.consumed(); }
     void searched() {
         if (staged) {
             products.dispatch();

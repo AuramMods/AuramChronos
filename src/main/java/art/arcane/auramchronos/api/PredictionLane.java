@@ -256,8 +256,8 @@ public final class PredictionLane implements AutoCloseable {
                 .comparing((Candidate<?> job) -> job.priority.source.purpose)
                 .thenComparingInt(job -> job.priority.deadline);
         static final Comparator<Candidate<?>> ADMISSION = URGENCY
-                .thenComparing((first, second) -> Integer.compare(second.priority.inherited, first.priority.inherited))
                 .thenComparingInt(job -> job.misses >= PROMOTE_AFTER ? -job.misses : 0)
+                .thenComparing((first, second) -> Integer.compare(second.priority.inherited, first.priority.inherited))
                 .thenComparingDouble(job -> job.priority.distance);
         final Value value;
         final Priority priority;
