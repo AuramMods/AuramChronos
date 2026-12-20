@@ -16,6 +16,7 @@ import java.util.IdentityHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicLong;
 
 import static art.arcane.auramchronos.api.Topology.*;
@@ -27,13 +28,26 @@ public final class MachineNetwork {
     private final Topology graph = new Topology();
     private final IdentityHashMap<BlockEntity, Member> live = new IdentityHashMap<>();
     private final Map<Endpoint, Member> members = new HashMap<>();
+    private final IdentityHashMap<Object, Service> services = new IdentityHashMap<>();
+    private final Map<Endpoint, BlockEntity> owners = new HashMap<>();
     private long aliasWaits, wakes, incomplete;
+    private long serial, bridgeChanges, demands, requests;
+
+    private static final class Service {
+        final Endpoint hub;
+        int seats;
+        Service(Endpoint hub) { this.hub = hub; }
+    }
 
     private static final class Member {
         final Endpoint endpoint;
         final Resource resource;
         final Map<Link, Integer> links = new HashMap<>();
         final Map<Interval.Handle, Integer> listeners = new IdentityHashMap<>();
+        final Set<Interval.Handle> structural = new LinkedHashSet<>();
+        Object controller;
+        Link bridge;
+        long demandUntil = Long.MIN_VALUE;
 
         Member(Endpoint endpoint, Resource resource) {
             this.endpoint = endpoint;
@@ -84,7 +98,122 @@ public final class MachineNetwork {
         var member = new Member(endpoint, alias == null ? new Resource("block", Long.toString(session), lifetime) : alias);
         live.put(owner, member);
         members.put(endpoint, member);
+        owners.put(endpoint, owner);
         return member;
+    }
+
+    private void release(BlockEntity owner, Member member) {
+        if (member.controller != null || !member.listeners.isEmpty()) {
+            publish(member);
+            return;
+        }
+        live.remove(owner);
+        members.remove(member.endpoint);
+        owners.remove(member.endpoint);
+        graph.publish(member.endpoint, null, () -> {});
+    }
+
+    private void signal(Member member) {
+        var group = graph.resolve(member.endpoint, LIMIT);
+        var affected = new LinkedHashSet<>(member.structural);
+        if (group.rejection() != null) incomplete++;
+        for (var endpoint : group.members()) {
+            var peer = members.get(endpoint);
+            if (peer != null) affected.addAll(peer.structural);
+        }
+        wake(affected);
+    }
+
+    public void watch(BlockEntity owner, Interval.Handle handle) {
+        var member = live.get(owner);
+        if (member != null && member.structural.add(handle)) handle.onRelease(() -> member.structural.remove(handle));
+    }
+
+    public void demand(BlockEntity owner) {
+        var member = live.get(owner);
+        if (member == null) return;
+        var now = owner.getLevel().getGameTime();
+        graph.changed(member.endpoint);
+        demands++;
+        if (member.demandUntil < now) signal(member);
+        member.demandUntil = now + 4;
+    }
+
+    public void serviced(BlockEntity owner) {
+        var member = live.get(owner);
+        if (member == null || member.controller == null) return;
+        graph.changed(services.get(member.controller).hub);
+        requests++;
+    }
+
+    void attach(BlockEntity owner, String provider, Networks.Attachment binding) {
+        var previous = live.get(owner);
+        if (previous != null && previous.controller != null && previous.controller != binding.controller()) detach(owner);
+        var member = join(owner, null);
+        if (member.controller == null) {
+            var service = services.computeIfAbsent(binding.controller(), ignored -> {
+                var hub = new Endpoint(session, "service:" + provider, 0, ++serial);
+                graph.publish(hub, new Node(new Resource(provider, Long.toString(session), serial), 0, Set.of()), () -> {});
+                return new Service(hub);
+            });
+            service.seats++;
+            member.controller = binding.controller();
+            member.links.put(new Link(Relation.SERVICE, service.hub, Direction.BOTH), 1);
+            publish(member);
+            signal(member);
+        }
+        var other = live.get(binding.peer());
+        var target = other == null || other.controller == null ? null : other.endpoint;
+        if (member.bridge != null && !member.bridge.target().equals(target)) disconnect(member);
+        if (target != null && other != member && member.bridge == null) {
+            if (other.bridge != null) disconnect(other);
+            signal(member);
+            signal(other);
+            connect(member, other);
+            connect(other, member);
+            bridgeChanges++;
+        }
+    }
+
+    private void connect(Member from, Member to) {
+        from.bridge = new Link(Relation.BRIDGE, to.endpoint, Direction.BOTH);
+        from.links.put(from.bridge, 1);
+        publish(from);
+    }
+
+    private void disconnect(Member member) {
+        signal(member);
+        var peer = members.get(member.bridge.target());
+        member.links.remove(member.bridge);
+        member.bridge = null;
+        publish(member);
+        if (peer != null) {
+            peer.links.remove(peer.bridge);
+            peer.bridge = null;
+            publish(peer);
+        }
+        bridgeChanges++;
+    }
+
+    public void detach(BlockEntity owner) {
+        var member = live.get(owner);
+        if (member == null || member.controller == null) return;
+        if (member.bridge != null) disconnect(member);
+        else signal(member);
+        changed(owner);
+        var service = services.get(member.controller);
+        member.links.remove(new Link(Relation.SERVICE, service.hub, Direction.BOTH));
+        if (--service.seats == 0) {
+            services.remove(member.controller);
+            graph.publish(service.hub, null, () -> {});
+        }
+        member.controller = null;
+        release(owner, member);
+    }
+
+    public boolean bridged(BlockEntity owner) {
+        var member = live.get(owner);
+        return member != null && member.bridge != null;
     }
 
     private void publish(Member member) {
@@ -130,11 +259,7 @@ public final class MachineNetwork {
             handle.onRelease(() -> {
                 drop(member.listeners, handle);
                 if (edge != null) drop(member.links, edge);
-                if (member.listeners.isEmpty()) {
-                    live.remove(owner);
-                    members.remove(member.endpoint);
-                    graph.publish(member.endpoint, null, () -> {});
-                } else publish(member);
+                release(owner, member);
             });
             if (index > 0) {
                 var watch = new Watch(this, owner, handle);
@@ -157,9 +282,17 @@ public final class MachineNetwork {
         var member = live.get(owner);
         if (member == null) return;
         graph.changed(member.endpoint);
+        if (member.listeners.isEmpty()) return;
         var group = graph.resolve(member.endpoint, LIMIT);
         var affected = new LinkedHashSet<>(member.listeners.keySet());
-        for (var endpoint : group.members()) affected.addAll(members.get(endpoint).listeners.keySet());
+        for (var endpoint : group.members()) {
+            var peer = members.get(endpoint);
+            if (peer != null) affected.addAll(peer.listeners.keySet());
+        }
+        wake(affected);
+    }
+
+    private void wake(Set<Interval.Handle> affected) {
         wakes += affected.size();
         affected.forEach(Interval.Handle::observe);
         affected.forEach(Interval.Handle::invalidate);
@@ -167,7 +300,19 @@ public final class MachineNetwork {
 
     public Group group(BlockEntity owner) {
         var member = live.get(owner);
-        return member == null ? null : graph.resolve(member.endpoint, LIMIT);
+        if (member == null) return null;
+        var group = graph.resolve(member.endpoint, LIMIT);
+        int priority = 0;
+        for (var endpoint : group.members()) {
+            var actor = owners.get(endpoint);
+            if (actor == null) continue;
+            if (members.get(endpoint).demandUntil >= actor.getLevel().getGameTime()) priority = 256;
+            for (var player : actor.getLevel().players()) {
+                int distance = player.chunkPosition().getChessboardDistance(new net.minecraft.world.level.ChunkPos(actor.getBlockPos()));
+                priority = Math.max(priority, 128 - distance);
+            }
+        }
+        return new Group(group.generation(), group.members(), group.resources(), priority, group.rejection());
     }
 
     public boolean current(Group group) { return graph.current(group); }
@@ -178,5 +323,9 @@ public final class MachineNetwork {
         counts.put("links.aliasWaits", aliasWaits);
         counts.put("links.wakes", wakes);
         counts.put("links.incomplete", incomplete);
+        counts.put("links.services", (long) services.size());
+        counts.put("links.bridgeChanges", bridgeChanges);
+        counts.put("links.demands", demands);
+        counts.put("links.requests", requests);
     }
 }

@@ -2,6 +2,7 @@ package art.arcane.auramchronos;
 
 import art.arcane.auramchronos.api.Interval;
 import art.arcane.auramchronos.api.Machines;
+import art.arcane.auramchronos.api.Networks;
 import art.arcane.auramchronos.api.Operations;
 import art.arcane.auramchronos.api.RegisterMachines;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -59,7 +60,7 @@ public final class MachineEngine extends EventOrder<TickingBlockEntity> {
 
     private static final class Session {
         final Machines definitions = new Machines();
-        final MachineNetwork network = new MachineNetwork();
+        MachineNetwork network = new MachineNetwork();
         final boolean authored;
         Machines.Catalog catalog;
         boolean enabled = true;
@@ -70,6 +71,7 @@ public final class MachineEngine extends EventOrder<TickingBlockEntity> {
             if (INSTALLED && ModList.get().isLoaded("thermal_expansion")) Thermal.register(definitions);
             if (INSTALLED && ModList.get().isLoaded("farmersdelight")) Kitchen.register(definitions);
             if (INSTALLED && ModList.get().isLoaded("entangled")) Entangled.register(definitions);
+            if (INSTALLED && ModList.get().isLoaded("ae2")) Quantum.register(definitions);
             MinecraftForge.EVENT_BUS.post(new RegisterMachines(definitions));
             catalog = definitions.resolve(1);
             authored = catalog.ports().values().stream().anyMatch(port -> port.source() == Machines.Source.AUTHORED);
@@ -161,13 +163,17 @@ public final class MachineEngine extends EventOrder<TickingBlockEntity> {
             engine.session().mode++;
             engine.session().enabled = enabled;
             engine.world.getServer().getAllLevels().forEach(MachineEngine::settle);
+            engine.session().network = new MachineNetwork();
         }
     }
 
     public static void reload(MinecraftServer server) {
         server.getAllLevels().forEach(MachineEngine::settle);
         var session = servers.get(server);
-        if (session != null) session.catalog = session.definitions.resolve(session.catalog.generation() + 1);
+        if (session != null) {
+            session.network = new MachineNetwork();
+            session.catalog = session.definitions.resolve(session.catalog.generation() + 1);
+        }
     }
 
     private static void settle(Level level) {
@@ -239,6 +245,18 @@ public final class MachineEngine extends EventOrder<TickingBlockEntity> {
         var network = network(face.getLevel());
         if (network == null) return new MachineNetwork.Route(List.of(), "inactive");
         return network.route(engine(face.getLevel()).session().catalog, face);
+    }
+
+    public static void refresh(BlockEntity owner) {
+        var network = network(owner.getLevel());
+        if (network == null) return;
+        var block = BuiltInRegistries.BLOCK.getKey(owner.getBlockState().getBlock());
+        var port = engine(owner.getLevel()).session().catalog.ports().get(Networks.serviceKey(block.toString()));
+        if (port == null || port.source() != Machines.Source.TOPOLOGY || port.reject(owner) != null
+                || !(port.fields() instanceof Networks.Shared<?> shared)) return;
+        var binding = owner.isRemoved() ? null : shared.resolve(owner);
+        if (binding == null || binding.controller() == null) network.detach(owner);
+        else network.attach(owner, shared.provider(), binding);
     }
 
     public static void change(Object target) {

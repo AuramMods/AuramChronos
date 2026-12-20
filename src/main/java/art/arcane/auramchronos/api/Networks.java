@@ -1,5 +1,6 @@
 package art.arcane.auramchronos.api;
 
+import art.arcane.auramchronos.MachineEngine;
 import net.minecraft.core.GlobalPos;
 import net.minecraft.world.level.block.entity.BlockEntity;
 
@@ -17,6 +18,40 @@ public final class Networks {
     public record Target(GlobalPos location) {}
 
     public static Key aliasKey(String block) { return new Key(Kind.BLOCK, block, "alias"); }
+    public static Key serviceKey(String block) { return new Key(Kind.SERVICE, block, "membership"); }
+
+    public record Attachment(Object controller, BlockEntity peer) {}
+    private static final Family<Attachment, Attachment> SERVICE = new Family<>("shared-service", Attachment.class,
+            Attachment.class, new Traits(Clock.ELIGIBLE_CALL, Set.of(new Port("manager", Direction.BOTH, Scope.NETWORK)),
+            Set.of("membership", "controller"), Set.of(), Set.of(Wake.RELINK, Wake.REMOVE, Wake.INPUT),
+            Set.of(Stop.UNKNOWN, Stop.CONFLICT)), attachment -> attachment);
+
+    public static <Live extends BlockEntity> void shared(Machines machines, int schema, String block, Class<Live> type,
+                                                        String provider, Function<Live, Attachment> membership) {
+        machines.register(schema, serviceKey(block), Machines.Source.TOPOLOGY, SERVICE, new Shared<>(type, provider, membership));
+    }
+
+    public record Shared<Live extends BlockEntity>(Class<Live> type, String provider, Function<Live, Attachment> membership)
+            implements Machines.Fields<Live, Attachment, Attachment> {
+        public Traits hooks() { return SERVICE.minimum(); }
+        public Attachment read(Live live) { return membership.apply(live); }
+        public Attachment resolve(BlockEntity owner) { return read(type.cast(owner)); }
+        public Interval commit(Live live, Attachment action) { throw new UnsupportedOperationException("The service owns its clock"); }
+    }
+
+    public static void refresh(BlockEntity owner) { MachineEngine.refresh(owner); }
+    public static void detach(BlockEntity owner) {
+        var network = MachineEngine.network(owner.getLevel());
+        if (network != null) network.detach(owner);
+    }
+    public static void demand(BlockEntity owner) {
+        var network = MachineEngine.network(owner.getLevel());
+        if (network != null) network.demand(owner);
+    }
+    public static void watch(BlockEntity owner, Interval.Handle handle) {
+        var network = MachineEngine.network(owner.getLevel());
+        if (network != null) network.watch(owner, handle);
+    }
 
     public static <Live extends BlockEntity> void alias(Machines machines, int schema, String id, Class<Live> type,
                                                        Function<Live, GlobalPos> address) {

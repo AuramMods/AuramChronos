@@ -32,6 +32,7 @@ public final class EngineReplay {
     private final EngineThermalReplay thermal = net.minecraftforge.fml.ModList.get().isLoaded("thermal_expansion") ? new EngineThermalReplay() : null;
     private final EngineKitchenReplay kitchen = net.minecraftforge.fml.ModList.get().isLoaded("farmersdelight") ? new EngineKitchenReplay() : null;
     private final EngineAliasReplay alias = net.minecraftforge.fml.ModList.get().isLoaded("entangled") ? new EngineAliasReplay() : null;
+    private final EngineGridReplay grid;
     private BrewingStandBlockEntity stand, interrupted, idle;
     private ShulkerBoxBlockEntity box;
     private BlockEntity detector;
@@ -42,6 +43,7 @@ public final class EngineReplay {
     private boolean enabled;
 
     EngineReplay(ServerLevel world) {
+        grid = net.minecraftforge.fml.ModList.get().isLoaded("ae2") ? new EngineGridReplay(world) : null;
         var area = new ChunkPos(BASE);
         world.setChunkForced(area.x, area.z, true);
         world.setChunkForced(area.x + 1, area.z, true);
@@ -57,6 +59,7 @@ public final class EngineReplay {
         if (trial.thermal != null) trial.thermal.visit(machine, body);
         if (trial.kitchen != null) trial.kitchen.visit(machine, body);
         if (trial.alias != null && !body) trial.alias.visit(machine);
+        if (trial.grid != null && !body) trial.grid.visit(machine);
         if (machine == trial.stand) {
             if (body) trial.nativeCalls++;
             else trial.bound++;
@@ -82,6 +85,7 @@ public final class EngineReplay {
     void before(ServerLevel world) {
         started = false;
         world.resetEmptyTime();
+        if (grid != null && !grid.ready()) return;
         if (!world.shouldTickBlocksAt(BASE) || !world.areEntitiesLoaded(ChunkPos.asLong(BASE))) return;
         var adjacent = EngineTransferReplay.EDGE.east();
         if (!world.shouldTickBlocksAt(adjacent) || !world.areEntitiesLoaded(ChunkPos.asLong(adjacent))) return;
@@ -110,6 +114,7 @@ public final class EngineReplay {
         if (thermal != null) thermal.before(world, turn);
         if (kitchen != null) kitchen.before(world, turn);
         if (alias != null) alias.before(world, turn, enabled);
+        if (grid != null) grid.before(world, turn, enabled);
         if (turn == 3 || turn == 80) box.triggerEvent(1, 1);
         if (turn == 33 || turn == 85) box.triggerEvent(1, 0);
         if (turn == 195) world.setDayTime(18000);
@@ -127,6 +132,7 @@ public final class EngineReplay {
         if (thermal != null) thermal.after(turn, enabled);
         if (kitchen != null) kitchen.after(turn, enabled);
         if (alias != null) alias.after(turn, enabled);
+        if (grid != null) grid.after(world, turn, enabled);
         var row = box.getAnimationStatus() + ":" + box.getProgress(0) + ":" + box.getProgress(1)
                 + ":" + world.getBlockState(LIGHT).getValue(DaylightDetectorBlock.POWER);
         if (!enabled) motion.add(row);
@@ -144,6 +150,7 @@ public final class EngineReplay {
                 + " lid=" + lidVisits + " daylight=" + signalVisits + cooking.counts() + transfers.counts()
                 + (thermal == null ? "" : thermal.counts()) + (kitchen == null ? "" : kitchen.counts())
                 + (alias == null ? "" : alias.counts())
+                + (grid == null ? "" : grid.counts())
                 + " " + MachineEngine.status(world) + "\n";
         Files.writeString(Path.of("engine-visits.txt"), result, java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.APPEND);
         if (!enabled) {
