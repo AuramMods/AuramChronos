@@ -71,11 +71,12 @@ final class EngineTrace {
         var location = Location.at(level.dimension().location().toString(), pos, access.auramchronos$lifetime());
         var group = network.group(owner);
         double range = Chronos.distance(level, pos);
-        var state = interval instanceof Interval.Running ? "running" : interval instanceof Interval.Waiting ? "waiting"
+        var state = interval instanceof Interval.Ordered ? "ordered" : interval instanceof Interval.Running ? "running" : interval instanceof Interval.Waiting ? "waiting"
                 : interval instanceof Interval.AtTime ? "calendar" : interval == Interval.Rest.UNTIL_INPUT ? "idle"
                 : interval == null ? "host" : "next-turn";
         Long next = null;
         if (interval instanceof Interval.Running running) next = (long) running.deadline();
+        if (interval instanceof Interval.Ordered ordered) next = (long) ordered.deadline();
         if (interval instanceof Interval.AtTime at) next = at.gameTime();
         var change = new Change(server.getTickCount(), start, System.nanoTime(), location, port.key().target(),
                 port.family().name(), access.auramchronos$revision(), state, "transition", next, 0, 0,

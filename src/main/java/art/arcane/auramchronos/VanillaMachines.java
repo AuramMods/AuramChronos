@@ -105,6 +105,7 @@ public final class VanillaMachines {
         Playback.register(machines);
         Editors.register(machines);
         Bells.register(machines);
+        Pistons.register(machines);
         Cooking.register(machines);
         Transfers.register(machines);
         GameEvents.register(machines);

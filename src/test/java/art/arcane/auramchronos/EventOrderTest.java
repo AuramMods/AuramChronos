@@ -10,6 +10,34 @@ import java.util.concurrent.atomic.AtomicInteger;
 import static org.junit.Assert.*;
 
 public class EventOrderTest {
+    @Test public void orderedEffectsDoNotRunOnReadFreezeOrAfterInterruption() {
+        var order = new EventOrder<String>();
+        order.addAll(List.of("before", "stroke", "after"));
+        var calls = new ArrayList<String>();
+        var first = order.dispatch(chunk -> true, 1);
+        first.next();
+        first.next();
+        var handle = order.schedule(2, new Interval.Ordered(3, () -> calls.add("push")));
+        first.forEachRemaining(ignored -> {});
+        order.dispatch(chunk -> false, 2).forEachRemaining(calls::add);
+        handle.observe();
+        order.dispatch(chunk -> true, 3).forEachRemaining(calls::add);
+        handle.observe();
+        assertEquals(List.of("before", "after", "before", "push", "after"), calls);
+        calls.clear();
+        order.dispatch(chunk -> true, 4).forEachRemaining(calls::add);
+        order.dispatch(chunk -> true, 5).forEachRemaining(calls::add);
+        assertEquals(List.of("before", "push", "after", "before", "stroke", "after"), calls);
+        assertFalse(handle.pending());
+        var next = order.dispatch(chunk -> true, 6);
+        next.next();
+        next.next();
+        order.schedule(2, new Interval.Ordered(8, () -> fail("released effect"))).invalidate();
+        next.forEachRemaining(ignored -> {});
+        order.dispatch(chunk -> true, 7).forEachRemaining(ignored -> {});
+        assertEquals(0L, order.counts().get("elapsed").longValue());
+    }
+
     @Test public void countersWithoutDeadlinesEarnOnlyEligibleTurnsAndSettleOnce() {
         var order = new EventOrder<String>();
         order.addAll(List.of("early", "silent", "late"));

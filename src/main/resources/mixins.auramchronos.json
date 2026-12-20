@@ -56,6 +56,7 @@
     "minecraft.ChronosJukeboxTicker",
     "minecraft.ChronosEditor",
     "minecraft.ChronosBell",
+    "minecraft.ChronosPiston",
     "minecraft.ChronosPosition",
     "minecraft.ChronosTracking",
     "minecraft.ChronosTransientTickers",

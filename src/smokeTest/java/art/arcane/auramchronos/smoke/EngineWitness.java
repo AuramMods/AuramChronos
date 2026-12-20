@@ -1,5 +1,6 @@
 package art.arcane.auramchronos.smoke;
 
+import art.arcane.auramchronos.smoke.mixin.ChronosTickerAccess;
 import com.google.gson.Gson;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.level.block.entity.BlockEntity;
@@ -14,9 +15,10 @@ import java.util.Map;
 
 final class EngineWitness {
     private record Key(String type, String target, String operation) {}
-    private record Evidence(Key key, String fixture, List<String> cases, Counts original, Counts engine) {}
+    private enum Mode { MODEL, BOUNDARY, STORAGE }
+    private record Evidence(Key key, String fixture, List<String> cases, Mode mode, String hostEffect, Counts original, Counts engine) {}
     static final class Counts {
-        int bound, bodies;
+        int observed, bound, bodies;
         final Map<String, Integer> effects = new LinkedHashMap<>();
         int count(String name) { return effects.getOrDefault(name, 0); }
     }
@@ -31,11 +33,33 @@ final class EngineWitness {
     void end() { observed.clear(); }
 
     Counts watch(BlockEntity owner, Object fixture, String... cases) {
+        return record(owner, fixture, Mode.MODEL, null, cases);
+    }
+
+    Counts boundary(BlockEntity owner, Object fixture, String hostEffect, String... cases) {
+        return record(owner, fixture, Mode.BOUNDARY, hostEffect, cases);
+    }
+
+    void storage(BlockEntity owner, Object fixture, String... cases) {
+        verifyUnticked(owner);
+        record(owner, fixture, Mode.STORAGE, null, cases);
+    }
+
+    static void verifyUnticked(BlockEntity owner) {
+        var world = owner.getLevel();
+        var pos = owner.getBlockPos();
+        if (world.getBlockEntity(pos) != owner || owner.getBlockState().getTicker(world, owner.getType()) != null
+                || ((ChronosTickerAccess) world.getChunkAt(pos)).chronosSmoke$tickers().containsKey(pos))
+            throw new AssertionError("Expected live storage without a server slot: " + owner.getBlockState());
+    }
+
+    private Counts record(BlockEntity owner, Object fixture, Mode mode, String hostEffect, String... cases) {
         var key = new Key(BuiltInRegistries.BLOCK_ENTITY_TYPE.getKey(owner.getType()).toString(),
                 BuiltInRegistries.BLOCK.getKey(owner.getBlockState().getBlock()).toString(), "server");
         var row = records.computeIfAbsent(key, ignored -> new Evidence(key, fixture.getClass().getSimpleName(),
-                List.of(cases), new Counts(), new Counts()));
+                List.of(cases), mode, hostEffect, new Counts(), new Counts()));
         var counts = enabled ? row.engine : row.original;
+        counts.observed++;
         observed.put(owner, counts);
         return counts;
     }
@@ -54,7 +78,12 @@ final class EngineWitness {
 
     void write() throws IOException {
         for (var row : records.values()) {
-            if (row.original.bound == 0 || row.original.bodies == 0 || row.engine.bound == 0 || row.engine.bodies != 0)
+            boolean valid = switch (row.mode) {
+                case STORAGE -> row.original.bound == 0 && row.engine.bound == 0 && row.original.bodies == 0 && row.engine.bodies == 0;
+                case MODEL, BOUNDARY -> row.original.bound > 0 && row.original.bodies > 0 && row.engine.bound > 0
+                        && row.engine.bodies == (row.mode == Mode.MODEL ? 0 : row.engine.count(row.hostEffect));
+            };
+            if (!valid || row.original.observed == 0 || row.original.observed != row.engine.observed)
                 throw new AssertionError("Missing native or engine ownership: " + new Gson().toJson(row));
         }
         Files.writeString(Path.of("engine-witness.json"), new Gson().toJson(records.values()));

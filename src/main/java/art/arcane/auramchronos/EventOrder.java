@@ -68,11 +68,18 @@ class EventOrder<Entry> extends AbstractList<Entry> {
             this.slot = current;
             this.chunk = chunk;
             absolute = interval instanceof Interval.AtTime;
-            if (interval instanceof Interval.Running run) {
-                model = run;
+            if (interval instanceof Interval.Running || interval instanceof Interval.Ordered) {
+                int deadline;
+                if (interval instanceof Interval.Ordered ordered) {
+                    effect = ordered.effect();
+                    deadline = ordered.deadline();
+                } else {
+                    model = (Interval.Running) interval;
+                    deadline = model.deadline();
+                }
                 clock = running.computeIfAbsent(chunk, ignored -> new Clock());
                 applied = clock.time;
-                due = applied + run.deadline();
+                due = applied + deadline;
                 clock.events.computeIfAbsent(due, ignored -> new LinkedHashSet<>()).add(this);
             } else if (interval instanceof Interval.Waiting blocked) {
                 wait = blocked;
@@ -93,7 +100,7 @@ class EventOrder<Entry> extends AbstractList<Entry> {
         @Override public boolean pending() { return pending; }
 
         void prepareLastSpan() {
-            if (model.advance() instanceof Evolution<?, ?> evolution && due - 1 - applied > 1) {
+            if (model != null && model.advance() instanceof Evolution<?, ?> evolution && due - 1 - applied > 1) {
                 int through = model.deadline() - 1;
                 int from = through - Math.toIntExact(due - 1 - applied);
                 attempt = prepare(slot.value(), this, evolution, from, through);
@@ -117,7 +124,7 @@ class EventOrder<Entry> extends AbstractList<Entry> {
         }
 
         @Override public void observe() {
-            if (!pending || clock == null) return;
+            if (!pending || model == null && wait == null) return;
             long visible = clock.time;
             if (clock.authorizedPass == pass && cursor < slot.order()) visible--;
             long through = Math.min(visible, due - 1);
@@ -173,6 +180,7 @@ class EventOrder<Entry> extends AbstractList<Entry> {
             attempt = null;
             model = null;
             wait = null;
+            effect = null;
             scheduled.remove(slot);
             ready.put(slot.order(), slot);
             if (cleanup != null) {
@@ -237,7 +245,7 @@ class EventOrder<Entry> extends AbstractList<Entry> {
         if (current == null || ready.get(current.order()) != current) throw new IllegalStateException("No live slot");
         if (interval == Interval.Rest.NEXT_TURN) return null;
         var ticket = new Ticket(chunk, interval);
-        ready.remove(current.order());
+        if (ticket.effect == null) ready.remove(current.order());
         scheduled.put(current, ticket);
         return ticket;
     }

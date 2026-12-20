@@ -29,6 +29,8 @@ public final class EngineReplay {
     private final EngineCookingReplay cooking = new EngineCookingReplay();
     private final EnginePlaybackReplay playback = new EnginePlaybackReplay();
     private final EngineTransientReplay transients = new EngineTransientReplay();
+    private final EnginePistonReplay piston = new EnginePistonReplay();
+    private final EngineSkullReplay skulls = new EngineSkullReplay();
     private final EngineWitness witness = new EngineWitness();
     private final EngineTransferReplay transfers = new EngineTransferReplay();
     private final EngineEventReplay events = new EngineEventReplay();
@@ -138,6 +140,8 @@ public final class EngineReplay {
         cooking.before(world, turn);
         playback.before(world, turn, witness);
         transients.before(world, turn, witness);
+        piston.before(world, turn, witness);
+        skulls.before(world, turn, witness);
         transfers.before(world, turn);
         events.before(world, turn, enabled);
         if (thermal != null) thermal.before(world, turn);
@@ -167,6 +171,8 @@ public final class EngineReplay {
         cooking.after(turn, enabled);
         playback.after(turn, enabled);
         transients.after(turn, enabled);
+        piston.after(world, turn, enabled);
+        skulls.after(world, turn);
         transfers.after(world, turn, enabled);
         events.after(world, turn, enabled);
         if (thermal != null) thermal.after(turn, enabled);
