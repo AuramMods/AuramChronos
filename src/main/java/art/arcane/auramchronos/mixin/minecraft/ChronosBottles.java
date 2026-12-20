@@ -4,18 +4,17 @@ import art.arcane.auramchronos.Chronos;
 import art.arcane.auramchronos.IdleTickers;
 import art.arcane.auramchronos.MachineReads;
 import art.arcane.auramchronos.MachineEngine;
+import art.arcane.auramchronos.VanillaMachines;
 import art.arcane.auramchronos.api.Interval;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.TagKey;
 import net.minecraft.world.inventory.ContainerData;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
-import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.BrewingStandBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import org.spongepowered.asm.mixin.Final;
@@ -35,7 +34,7 @@ import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 
 @Mixin(BrewingStandBlockEntity.class)
-abstract class ChronosBottles implements MachineReads.Bottles, IdleTickers.Stand, MachineEngine.Machine {
+abstract class ChronosBottles implements MachineReads.Bottles, IdleTickers.Stand, VanillaMachines.Bottles {
     @Shadow private NonNullList<ItemStack> items;
     @Shadow private boolean[] lastPotionCount;
     @Shadow private int brewTime;
@@ -60,9 +59,6 @@ abstract class ChronosBottles implements MachineReads.Bottles, IdleTickers.Stand
     @Inject(method = {"removeItem", "removeItemNoUpdate"}, at = @At("HEAD"))
     private void auramchronos$take(CallbackInfoReturnable<ItemStack> info) { MachineEngine.change(this); }
 
-    @Inject(method = "saveAdditional", at = @At("HEAD"))
-    private void auramchronos$save(CallbackInfo info) { MachineEngine.observe(this); }
-
     @Inject(method = "serverTick", at = @At("HEAD"))
     private static void auramchronos$extra(Level world, BlockPos pos, BlockState state,
                                           BrewingStandBlockEntity stand, CallbackInfo info) {
@@ -76,32 +72,42 @@ abstract class ChronosBottles implements MachineReads.Bottles, IdleTickers.Stand
         MachineEngine.watch(stand.getLevel(), stand.getBlockPos().below(2), handle);
     }
 
-    @Override public Interval auramchronos$transition(ServerLevel world, BlockPos pos, BlockState state) {
-        if (((Object) this).getClass() != BrewingStandBlockEntity.class || !state.is(Blocks.BREWING_STAND)
-                || items.size() != 5 || brewTime == 1) return null;
+    @Override public String auramchronos$rejectBrew() {
+        var stand = (BrewingStandBlockEntity) (Object) this;
+        if (items.size() != 5 || brewTime == 1) return "brewing callback";
+        var world = stand.getLevel();
+        var pos = stand.getBlockPos();
         var below = world.getBlockState(pos.below());
         if (below.is(auramchronos$heat) || below.is(auramchronos$conductor)
-                && world.getBlockState(pos.below(2)).is(auramchronos$heat)) return null;
+                && world.getBlockState(pos.below(2)).is(auramchronos$heat)) return "external heat";
         var powder = items.get(4);
-        if (!powder.isEmpty() && !powder.is(Items.BLAZE_POWDER)) return null;
+        return !powder.isEmpty() && !powder.is(Items.BLAZE_POWDER) ? "external fuel" : null;
+    }
+
+    @Override public VanillaMachines.Brew auramchronos$brew(boolean allowRefill) {
+        boolean refill = allowRefill && fuel <= 0 && items.get(4).is(Items.BLAZE_POWDER);
+        return new VanillaMachines.Brew(brewTime, fuel, refill, !refill && isBrewable(items), items.get(3).is(ingredient));
+    }
+
+    @Override public Interval auramchronos$applyBrew(VanillaMachines.Brewing step) {
         var stand = (BrewingStandBlockEntity) (Object) this;
-        if (fuel <= 0 && powder.is(Items.BLAZE_POWDER)) {
+        var world = stand.getLevel();
+        var state = stand.getBlockState();
+        var pos = stand.getBlockPos();
+        if (step == VanillaMachines.Brewing.REFUEL) {
             fuel = 20;
-            powder.shrink(1);
+            items.get(4).shrink(1);
             stand.setChanged();
+            step = VanillaMachines.brew(auramchronos$brew(false));
         }
-        boolean possible = isBrewable(items);
-        var reagent = items.get(3);
-        if (brewTime > 0) {
-            if (possible && reagent.is(ingredient)) brewTime--;
-            else {
-                brewTime = 0;
-                stand.setChanged();
-            }
-        } else if (possible && fuel > 0) {
+        if (step == VanillaMachines.Brewing.CONTINUE) brewTime--;
+        else if (step == VanillaMachines.Brewing.CANCEL) {
+            brewTime = 0;
+            stand.setChanged();
+        } else if (step == VanillaMachines.Brewing.START) {
             fuel--;
             brewTime = 400;
-            ingredient = reagent.getItem();
+            ingredient = items.get(3).getItem();
             stand.setChanged();
         }
         var bottles = getPotionBits();
@@ -113,7 +119,7 @@ abstract class ChronosBottles implements MachineReads.Bottles, IdleTickers.Stand
             world.setBlock(pos, updated, 2);
             if (updated != state) return Interval.Rest.NEXT_TURN;
         }
-        if (fuel <= 0 && !items.get(4).isEmpty() || brewTime == 0 && possible && fuel > 0)
+        if (fuel <= 0 && !items.get(4).isEmpty() || step == VanillaMachines.Brewing.CANCEL && fuel > 0)
             return Interval.Rest.NEXT_TURN;
         if (brewTime > 0) return Interval.after(brewTime, steps -> brewTime -= steps);
         return Interval.Rest.UNTIL_INPUT;

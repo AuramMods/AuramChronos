@@ -263,7 +263,7 @@ public final class Chronos {
     @SubscribeEvent public static void reload(TagsUpdatedEvent event) {
         if (MachineEngine.INSTALLED && event.getUpdateCause() == TagsUpdatedEvent.UpdateCause.SERVER_DATA_LOAD) {
             var server = net.minecraftforge.server.ServerLifecycleHooks.getCurrentServer();
-            if (server != null) server.getAllLevels().forEach(MachineEngine::reload);
+            if (server != null) MachineEngine.reload(server);
         }
         var runtime = OWNER.get();
         if (runtime == null || event.getUpdateCause() != TagsUpdatedEvent.UpdateCause.SERVER_DATA_LOAD) return;
@@ -323,7 +323,7 @@ public final class Chronos {
 
     @SubscribeEvent
     public static void stop(ServerStoppingEvent event) {
-        if (MachineEngine.INSTALLED) event.getServer().getAllLevels().forEach(level -> MachineEngine.enable(level, false));
+        if (MachineEngine.INSTALLED) MachineEngine.enable(event.getServer().overworld(), false);
         var runtime = OWNER.get();
         if (runtime != null && runtime.server == event.getServer()) start(runtime.server, Mode.OFF, 0);
     }

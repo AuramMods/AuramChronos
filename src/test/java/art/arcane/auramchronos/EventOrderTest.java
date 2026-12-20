@@ -10,6 +10,22 @@ import java.util.concurrent.atomic.AtomicInteger;
 import static org.junit.Assert.*;
 
 public class EventOrderTest {
+    @Test public void calendarFollowsWorldTimeRatherThanCountingEligibleTurns() {
+        var order = new EventOrder<String>();
+        order.add("sensor");
+        var first = order.dispatch(chunk -> true, 38);
+        first.next();
+        order.schedule(3, new Interval.AtTime(40));
+        assertFalse(order.dispatch(chunk -> false, 39).hasNext());
+        assertEquals("sensor", order.dispatch(chunk -> false, 40).next());
+        var event = order.schedule(3, new Interval.AtTime(60));
+        assertEquals("sensor", order.dispatch(chunk -> true, 10).next());
+        assertFalse(event.pending());
+        order.schedule(3, new Interval.AtTime(20)).invalidate();
+        assertEquals("sensor", order.dispatch(chunk -> true, 11).next());
+        assertEquals(0L, (long) order.counts().get("clockChecks"));
+    }
+
     @Test public void emptyBaseHasNoClockAndNoIteratorVisits() {
         var order = new EventOrder<Integer>();
         for (int index = 0; index < 4096; index++) order.add(index);

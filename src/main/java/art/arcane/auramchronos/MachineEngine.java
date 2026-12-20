@@ -1,6 +1,10 @@
 package art.arcane.auramchronos;
 
 import art.arcane.auramchronos.api.Interval;
+import art.arcane.auramchronos.api.Machines;
+import art.arcane.auramchronos.api.RegisterMachines;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.FullChunkStatus;
 import net.minecraft.server.level.ServerLevel;
@@ -9,11 +13,17 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.entity.BlockEntityTicker;
 import net.minecraft.world.level.block.entity.TickingBlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.border.BorderStatus;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraftforge.fml.ModList;
+import net.minecraftforge.common.MinecraftForge;
+import net.minecraftforge.event.server.ServerAboutToStartEvent;
+import net.minecraftforge.event.server.ServerStoppedEvent;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.fml.common.Mod;
 
 import java.util.Iterator;
 import java.util.HashMap;
@@ -22,26 +32,87 @@ import java.util.Set;
 import java.util.List;
 import java.util.Map;
 
+@Mod.EventBusSubscriber(modid = AuramChronos.MOD_ID)
 public final class MachineEngine extends EventOrder<TickingBlockEntity> {
     public static final boolean INSTALLED = Boolean.getBoolean("auramchronos.engine");
+    private static final Map<MinecraftServer, Session> servers = new java.util.concurrent.ConcurrentHashMap<>();
     private final ServerLevel world;
     private final boolean sable = ModList.get().isLoaded("sable");
-    private boolean enabled = true;
+    private Session session;
     private double centerX, centerZ, diameter;
     private final Map<Long, Set<Interval.Handle>> blocks = new HashMap<>();
 
     public interface Access {
         Interval.Handle auramchronos$interval();
         void auramchronos$interval(Interval.Handle handle);
+        long auramchronos$revision();
+        void auramchronos$edited();
     }
 
     public interface Input {
         void auramchronos$watch(Interval.Handle handle);
     }
 
-    public interface Machine extends Access {
-        Interval auramchronos$transition(ServerLevel world, BlockPos pos, BlockState state);
-        void auramchronos$subscribe(Interval.Handle handle);
+    private static final class Session {
+        final Machines definitions = new Machines();
+        final boolean authored;
+        Machines.Catalog catalog;
+        boolean enabled = true;
+        long mode;
+
+        Session() {
+            if (INSTALLED) VanillaMachines.register(definitions);
+            MinecraftForge.EVENT_BUS.post(new RegisterMachines(definitions));
+            catalog = definitions.resolve(1);
+            authored = catalog.ports().values().stream().anyMatch(port -> port.source() == Machines.Source.AUTHORED);
+            catalog.rejected().forEach((key, reason) -> com.mojang.logging.LogUtils.getLogger()
+                    .warn("Chronos declined {}: {}", key, reason));
+        }
+    }
+
+    private Session session() {
+        if (session == null) session = servers.get(world.getServer());
+        return session;
+    }
+
+    @SubscribeEvent public static void starting(ServerAboutToStartEvent event) {
+        servers.put(event.getServer(), new Session());
+    }
+
+    @SubscribeEvent public static void stopped(ServerStoppedEvent event) {
+        servers.remove(event.getServer());
+    }
+
+    private record Adapter<Live extends BlockEntity>(BlockEntityTicker<Live> original) implements BlockEntityTicker<Live> {
+        @Override public void tick(Level level, BlockPos pos, BlockState state, Live machine) {
+            original.tick(level, pos, state, machine);
+        }
+    }
+
+    public static <Live extends BlockEntity> BlockEntityTicker<Live> adapt(BlockEntityTicker<Live> original) {
+        return new Adapter<>(original);
+    }
+
+    public static <Live extends BlockEntity> BlockEntityTicker<Live> bind(Level level, Live entity, BlockEntityTicker<Live> original) {
+        if (!(level instanceof ServerLevel serverLevel) || original != null && !(original instanceof Adapter<?>)) return original;
+        var session = servers.get(serverLevel.getServer());
+        if (session == null || original == null && !session.authored) return original;
+        var engine = engine(level);
+        var key = Machines.block(BuiltInRegistries.BLOCK.getKey(entity.getBlockState().getBlock()).toString());
+        var port = session.catalog.ports().get(key);
+        var source = original == null ? Machines.Source.AUTHORED : Machines.Source.ADAPTED;
+        if (port == null || port.source() != source || port.fields().type() != entity.getClass()) return original;
+        return (world, pos, state, target) -> {
+            var current = session.catalog.ports().get(key);
+            if (current == null || current.source() != source || current.fields().type() != target.getClass()) {
+                if (original != null) original.tick(world, pos, state, target);
+                return;
+            }
+            if (engine != null && engine.transition(current, target, pos, state)) return;
+            change(target);
+            if (original != null) original.tick(world, pos, state, target);
+            else current.transition(target);
+        };
     }
 
     public MachineEngine(ServerLevel world, List<TickingBlockEntity> initial) {
@@ -58,19 +129,27 @@ public final class MachineEngine extends EventOrder<TickingBlockEntity> {
         var engine = engine(level);
         if (engine == null) return Map.of();
         var counts = new java.util.LinkedHashMap<>(engine.counts());
-        counts.put("enabled", engine.enabled ? 1L : 0L);
+        counts.put("enabled", engine.session().enabled ? 1L : 0L);
+        counts.put("generation", engine.session().catalog.generation());
         return counts;
     }
 
     public static void enable(Level level, boolean enabled) {
         var engine = engine(level);
         if (engine != null) {
-            engine.enabled = enabled;
-            engine.reset();
+            engine.session().mode++;
+            engine.session().enabled = enabled;
+            engine.world.getServer().getAllLevels().forEach(MachineEngine::settle);
         }
     }
 
-    public static void reload(Level level) {
+    public static void reload(MinecraftServer server) {
+        server.getAllLevels().forEach(MachineEngine::settle);
+        var session = servers.get(server);
+        if (session != null) session.catalog = session.definitions.resolve(session.catalog.generation() + 1);
+    }
+
+    private static void settle(Level level) {
         var engine = engine(level);
         if (engine != null) engine.reset();
     }
@@ -82,7 +161,7 @@ public final class MachineEngine extends EventOrder<TickingBlockEntity> {
     }
 
     public Iterator<TickingBlockEntity> begin() {
-        if (!enabled) return iterator();
+        if (!session().enabled) return iterator();
         var border = world.getWorldBorder();
         if (border.getStatus() != BorderStatus.STATIONARY || centerX != border.getCenterX()
                 || centerZ != border.getCenterZ() || diameter != border.getSize()) {
@@ -91,26 +170,26 @@ public final class MachineEngine extends EventOrder<TickingBlockEntity> {
             centerZ = border.getCenterZ();
             diameter = border.getSize();
         }
-        return dispatch(this::eligible);
+        return dispatch(this::eligible, world.getGameTime());
     }
 
-    public static boolean transition(BlockEntity entity, Level level, BlockPos pos, BlockState state) {
-        if (!(entity instanceof Machine machine)) return false;
-        var engine = engine(level);
-        if (engine == null || !engine.enabled || !(engine.current() instanceof MachineDispatch.Grouped wrapper)
-                || wrapper.auramchronos$subject() != entity || entity.getLevel() != level || entity.isRemoved()
-                || level.getWorldBorder().getStatus() != BorderStatus.STATIONARY
-                || engine.sable && Plots.contains(level, pos)) return false;
-        var interval = machine.auramchronos$transition(engine.world, pos, state);
-        if (interval == null) return false;
-        if (interval != Interval.Rest.NEXT_TURN && engine.enabled && !entity.isRemoved()
+    private boolean transition(Machines.Port<?, ?, ?> port, BlockEntity entity, BlockPos pos, BlockState state) {
+        if (!session.enabled || !(current() instanceof MachineDispatch.Grouped wrapper)
+                || wrapper.auramchronos$subject() != entity || entity.getLevel() != world || entity.isRemoved()
+                || world.getWorldBorder().getStatus() != BorderStatus.STATIONARY || sable && Plots.contains(world, pos)) return false;
+        var machine = (Access) entity;
+        var generation = session.catalog;
+        var mode = session.mode;
+        var interval = port.transition(entity);
+        if (interval == null) return port.source() == Machines.Source.AUTHORED;
+        if (interval != Interval.Rest.NEXT_TURN && mode == session.mode && generation == session.catalog && !entity.isRemoved()
                 && wrapper.auramchronos$subject() == entity && entity.getBlockState() == state) {
-            var handle = engine.schedule(ChunkPos.asLong(pos), interval);
+            var handle = schedule(ChunkPos.asLong(pos), interval);
             machine.auramchronos$interval(handle);
             handle.onRelease(() -> {
                 if (machine.auramchronos$interval() == handle) machine.auramchronos$interval(null);
             });
-            machine.auramchronos$subscribe(handle);
+            port.subscribe(entity, handle);
         }
         return true;
     }
@@ -130,6 +209,7 @@ public final class MachineEngine extends EventOrder<TickingBlockEntity> {
 
     public static void change(Object target) {
         if (INSTALLED && target instanceof Access access) {
+            access.auramchronos$edited();
             var handle = access.auramchronos$interval();
             if (handle == null) return;
             access.auramchronos$interval(null);

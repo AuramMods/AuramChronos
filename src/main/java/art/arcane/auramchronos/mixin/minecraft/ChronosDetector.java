@@ -2,6 +2,7 @@ package art.arcane.auramchronos.mixin.minecraft;
 
 import art.arcane.auramchronos.Chronos;
 import art.arcane.auramchronos.MachineDispatch;
+import art.arcane.auramchronos.MachineEngine;
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import net.minecraft.core.BlockPos;
@@ -20,6 +21,7 @@ abstract class ChronosDetector {
     @ModifyArg(method = "getTicker", index = 2, at = @At(value = "INVOKE",
             target = "Lnet/minecraft/world/level/block/DaylightDetectorBlock;createTickerHelper(Lnet/minecraft/world/level/block/entity/BlockEntityType;Lnet/minecraft/world/level/block/entity/BlockEntityType;Lnet/minecraft/world/level/block/entity/BlockEntityTicker;)Lnet/minecraft/world/level/block/entity/BlockEntityTicker;"))
     private BlockEntityTicker<DaylightDetectorBlockEntity> auramchronos$clock(BlockEntityTicker<DaylightDetectorBlockEntity> original) {
+        if (MachineEngine.INSTALLED) return MachineEngine.adapt(original);
         return MachineDispatch.SLEEP && (Object) this == Blocks.DAYLIGHT_DETECTOR ? new MachineDispatch.Detector(original) : original;
     }
 

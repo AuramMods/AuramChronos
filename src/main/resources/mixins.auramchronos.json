@@ -32,6 +32,7 @@
     "minecraft.ChronosRegionAccess",
     "minecraft.ChronosChunkAccess",
     "minecraft.ChronosDetector",
+    "minecraft.DaylightAccess",
     "minecraft.ChronosDetectorWake",
     "minecraft.ChronosSensors",
     "minecraft.ChronosLivingSensor",

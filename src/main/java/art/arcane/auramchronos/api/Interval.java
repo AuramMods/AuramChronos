@@ -6,6 +6,8 @@ import java.util.function.IntConsumer;
 public sealed interface Interval {
     enum Rest implements Interval { UNTIL_INPUT, NEXT_TURN }
 
+    record AtTime(long gameTime) implements Interval {}
+
     record Running(int deadline, IntConsumer advance) implements Interval {
         public Running {
             if (deadline < 1) throw new IllegalArgumentException("Expected a future transition");

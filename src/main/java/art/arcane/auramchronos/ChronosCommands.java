@@ -33,7 +33,7 @@ public final class ChronosCommands {
                 .then(literal("engine").then(argument("enabled", BoolArgumentType.bool()).executes(context -> {
                     if (!MachineEngine.INSTALLED) return reply(context.getSource(), "Start with -Dauramchronos.engine=true");
                     boolean enabled = BoolArgumentType.getBool(context, "enabled");
-                    context.getSource().getServer().getAllLevels().forEach(level -> MachineEngine.enable(level, enabled));
+                    MachineEngine.enable(context.getSource().getLevel(), enabled);
                     return status(context.getSource());
                 })))
                 .then(literal("ground-burst").then(argument("enabled", BoolArgumentType.bool()).executes(context -> {
@@ -78,7 +78,7 @@ public final class ChronosCommands {
 
     private static int change(CommandSourceStack source, Site site, Mode mode, UnaryOperator<PredictionLane.Limits> adjust, Integer capture) {
         if (site == null && mode == Mode.OFF && MachineEngine.INSTALLED)
-            source.getServer().getAllLevels().forEach(level -> MachineEngine.enable(level, false));
+            MachineEngine.enable(source.getLevel(), false);
         if (mode == null && owner(source.getServer()) == null) return reply(source, "Chronos is off. Select observe, shadow or apply first.");
         configure(source.getServer(), site, mode, adjust, capture);
         return status(source);

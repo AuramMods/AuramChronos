@@ -7,6 +7,7 @@ import java.util.Set;
 import java.util.function.Predicate;
 
 public final class Operations {
+    public static final int SCHEMA = 1;
     public enum Kind { BLOCK, MACHINE, ENTITY, SERVICE }
     public enum Clock { GAME_TIME_AT_CALL, ELIGIBLE_CALL }
     public enum Direction { READ, WRITE, BOTH }
@@ -85,7 +86,7 @@ public final class Operations {
             Predicate<Traits> covered) {
         if (rejected.containsKey(key)) return null;
         if (entries.containsKey(key)) return decline(key, "conflict");
-        if (version != 1) return decline(key, "schema");
+        if (version != SCHEMA) return decline(key, "schema");
         if (family.minimum.clock != extra.clock) return decline(key, "clock");
         Traits effective = family.minimum.plus(extra);
         if (!covered.test(effective)) return decline(key, "missing-hooks");

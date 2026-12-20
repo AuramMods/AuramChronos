@@ -21,6 +21,8 @@ class EventOrder<Entry> extends AbstractList<Entry> {
     private final TreeMap<Long, Slot<Entry>> ready = new TreeMap<>();
     private final Map<Slot<Entry>, Ticket> scheduled = new IdentityHashMap<>();
     private final Map<Long, Clock> running = new HashMap<>();
+    private final TreeMap<Long, LinkedHashSet<Ticket>> calendar = new TreeMap<>();
+    private long lastTime = Long.MIN_VALUE;
     private long serial, pass, cursor = Long.MAX_VALUE, elapsed, transitions, visits, clockChecks;
     private Slot<Entry> current;
 
@@ -33,6 +35,7 @@ class EventOrder<Entry> extends AbstractList<Entry> {
         private final Slot<Entry> slot;
         private final long chunk;
         private final Clock clock;
+        private final boolean absolute;
         private final long due;
         private long applied;
         private Interval.Running model;
@@ -42,12 +45,17 @@ class EventOrder<Entry> extends AbstractList<Entry> {
         Ticket(long chunk, Interval interval) {
             this.slot = current;
             this.chunk = chunk;
+            absolute = interval instanceof Interval.AtTime;
             if (interval instanceof Interval.Running run) {
                 model = run;
                 clock = running.computeIfAbsent(chunk, ignored -> new Clock());
                 applied = clock.time;
                 due = applied + run.deadline();
                 clock.events.computeIfAbsent(due, ignored -> new LinkedHashSet<>()).add(this);
+            } else if (interval instanceof Interval.AtTime event) {
+                clock = null;
+                due = event.gameTime();
+                calendar.computeIfAbsent(due, ignored -> new LinkedHashSet<>()).add(this);
             } else {
                 clock = null;
                 due = 0;
@@ -86,6 +94,10 @@ class EventOrder<Entry> extends AbstractList<Entry> {
                 bucket.remove(this);
                 if (bucket.isEmpty()) clock.events.remove(due);
                 if (clock.events.isEmpty()) running.remove(chunk);
+            } else if (absolute) {
+                var bucket = calendar.get(due);
+                bucket.remove(this);
+                if (bucket.isEmpty()) calendar.remove(due);
             }
             release();
         }
@@ -180,9 +192,22 @@ class EventOrder<Entry> extends AbstractList<Entry> {
     }
 
     Iterator<Entry> dispatch(LongPredicate eligible) {
+        return dispatch(eligible, lastTime + 1);
+    }
+
+    Iterator<Entry> dispatch(LongPredicate eligible, long gameTime) {
         pass++;
         cursor = 0;
         current = null;
+        boolean discontinuity = gameTime != lastTime + 1;
+        lastTime = gameTime;
+        while (!calendar.isEmpty() && (discontinuity || calendar.firstKey() <= gameTime)) {
+            var bucket = calendar.pollFirstEntry().getValue();
+            for (var ticket : bucket) {
+                ticket.release();
+                transitions++;
+            }
+        }
         advance(eligible);
         return new Iterator<>() {
             private int expected = modCount;

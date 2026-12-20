@@ -33,6 +33,41 @@ Run the pack's `scripts/chronos.py` with the two matching jars, `--run`,
 off/on replay. `--minimal` isolates Forge from the pack. See [engine progress](ENGINE.md)
 for what this actually exercises. This does not enable the engine in the pack.
 
+## Author a machine
+
+Compile against the production jar and register a family from a Forge bus
+`RegisterMachines` listener. Call `event.machines().register(SCHEMA,
+Machines.block("example:press"), Machines.Source.AUTHORED, PRESS, new Fields())`.
+Return no server ticker from the block. Chronos supplies the ordered slot.
+With the event engine disabled the same transition runs once per eligible
+turn, so an authored block need not implement a second simulation.
+For an existing ticker, return `Inputs.adapt(original)` at the ticker factory
+and use `ADAPTED`. Unrecognized wrappers, types and IDs retain their ticker.
+
+1. A `Family` pairs immutable input and action types with a deterministic
+   function. Declare the clock, ports, observers, effects, wakes and stops.
+   Use `variant` with the same family and a new exact binding for each sibling.
+   Variant requirements add to those of the parent. `resolve` reports conflicts,
+   schema errors, cycles and missing hooks by key, not for the whole catalog.
+2. Implement `Machines.Fields`. Read live inputs on the owner. In `commit`,
+   apply exactly this turn and choose `UNTIL_INPUT`, `NEXT_TURN`,
+   `new Interval.AtTime(gameTime)` or `Interval.after(turns, advance)`.
+   `advance` receives **additional quiet turns**, never the boundary turn.
+   With 10 turns of energy at start, consume one now, schedule 9 ahead,
+   advance at most 8 in total and produce on the next `commit`. Only advance
+   local fields here. Use `reject` only for a turn the original ticker must own.
+3. Call `Inputs.observe(machine)` before reading lazy fields and
+   `Inputs.change(machine)` **before** writes, including cached handler writes.
+   `subscribe` can watch mutable stacks and block positions and attach cleanup
+   to the handle. The engine projects before normal block entity serialization
+   and retires intervals on replacement, unload, reload and mode changes.
+   Store ordinary game state, not the handle or a future timestamp.
+
+Run `java -cp build/libs/AuramChronos-1.0.0.jar examples/Press.java` with JDK 17
+to exercise a separate consumer without Forge or internal imports. It models
+local energy only. `NoTicker` in the smoke jar tests actual event registration
+and wakeup without an old ticker. `VanillaMachines` shows the adapted path.
+
 In source builds, `/chronos apply ground` scans only the neighbors it needs
 on the server thread, even with workers available to other sites. The 1.0.0
 release instead switches to whole terrain tables when you enable workers.

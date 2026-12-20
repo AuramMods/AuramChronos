@@ -1,10 +1,6 @@
 package art.arcane.auramchronos.mixin.minecraft;
 
 import art.arcane.auramchronos.MachineDispatch;
-import art.arcane.auramchronos.MachineEngine;
-import com.llamalad7.mixinextras.injector.v2.WrapWithCondition;
-import net.minecraft.core.BlockPos;
-import net.minecraft.world.level.block.state.BlockState;
 import art.arcane.auramchronos.TickOrder;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
@@ -26,13 +22,6 @@ abstract class ChronosBoundTicker implements MachineDispatch.Source {
     @Unique private LevelChunk auramchronos$chunk;
 
     @Override public BlockEntity auramchronos$subject() { return blockEntity; }
-
-    @WrapWithCondition(method = "tick", at = @At(value = "INVOKE",
-            target = "Lnet/minecraft/world/level/block/entity/BlockEntityTicker;tick(Lnet/minecraft/world/level/Level;Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;Lnet/minecraft/world/level/block/entity/BlockEntity;)V"))
-    private boolean auramchronos$transition(BlockEntityTicker<?> installed, Level world, BlockPos pos,
-                                            BlockState state, BlockEntity machine) {
-        return !MachineEngine.INSTALLED || !MachineEngine.transition(machine, world, pos, state);
-    }
 
     @Inject(method = "<init>", at = @At("RETURN"))
     private void auramchronos$bind(LevelChunk chunk, BlockEntity machine, BlockEntityTicker<?> installed, CallbackInfo info) {
