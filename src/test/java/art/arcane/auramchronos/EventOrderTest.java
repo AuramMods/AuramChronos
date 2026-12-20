@@ -10,6 +10,50 @@ import java.util.concurrent.atomic.AtomicInteger;
 import static org.junit.Assert.*;
 
 public class EventOrderTest {
+    @Test public void sharedInputsWakeAllWaitersOnceAndReleaseTheClock() {
+        var changes = new art.arcane.auramchronos.api.Inputs.Changes();
+        var order = new EventOrder<String>();
+        order.addAll(List.of("left", "right"));
+        var first = order.dispatch(chunk -> true, 50);
+        var stamps = new ArrayList<Long>();
+        while (first.hasNext()) {
+            first.next();
+            var handle = order.schedule(7, new Interval.Waiting(stamps::add));
+            changes.watch(handle);
+            changes.watch(handle);
+        }
+        assertFalse(order.dispatch(chunk -> true, 51).hasNext());
+        assertFalse(order.dispatch(chunk -> false, 52).hasNext());
+        changes.publish();
+        changes.publish();
+        assertEquals(List.of(51L, 51L), stamps);
+        assertEquals(0L, order.counts().get("advancingChunks").longValue());
+        var next = new ArrayList<String>();
+        order.dispatch(chunk -> true, 53).forEachRemaining(next::add);
+        assertEquals(List.of("left", "right"), next);
+    }
+
+    @Test public void timedReadsUsePreviousEligibleInstantBeforeTheirSlot() {
+        var order = new EventOrder<String>();
+        order.addAll(List.of("early", "hopper", "late"));
+        var first = order.dispatch(chunk -> true, 10);
+        first.next();
+        first.next();
+        var stamps = new ArrayList<Long>();
+        var handle = order.schedule(5, new Interval.Running(4, ignored -> {}, stamps::add));
+        first.next();
+        order.dispatch(chunk -> true, 11).forEachRemaining(ignored -> {});
+        order.dispatch(chunk -> false, 12).forEachRemaining(ignored -> {});
+        var resumed = order.dispatch(chunk -> true, 41);
+        resumed.next();
+        handle.observe();
+        resumed.next();
+        handle.observe();
+        order.dispatch(chunk -> true, 41).forEachRemaining(ignored -> {});
+        order.dispatch(chunk -> true, 99).forEachRemaining(ignored -> {});
+        assertEquals(List.of(11L, 41L, 41L), stamps);
+    }
+
     @Test public void requiredServiceKeepsOrderAndStopsOnItsBoundaryOrWake() {
         var order = new EventOrder<String>();
         order.addAll(List.of("before", "machine", "after"));

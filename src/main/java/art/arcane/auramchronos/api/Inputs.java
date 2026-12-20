@@ -7,6 +7,10 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntityTicker;
 
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Set;
+
 public final class Inputs {
     private Inputs() {}
     public static <Live extends BlockEntity> BlockEntityTicker<Live> adapt(BlockEntityTicker<Live> original) {
@@ -16,5 +20,18 @@ public final class Inputs {
     public static void change(Object machine) { MachineEngine.change(machine); }
     public static long revision(BlockEntity machine) { return ((MachineEngine.Access) machine).auramchronos$revision(); }
     public static void watch(ItemStack stack, Interval.Handle handle) { MachineEngine.watch(stack, handle); }
+    public static void watch(BlockEntity machine, Interval.Handle handle) { ((MachineEngine.Input) machine).auramchronos$watch(handle); }
     public static void watch(Level world, BlockPos pos, Interval.Handle handle) { MachineEngine.watch(world, pos, handle); }
+
+    public static final class Changes {
+        private final Set<Interval.Handle> subscribers = new LinkedHashSet<>();
+
+        public void watch(Interval.Handle handle) {
+            if (subscribers.add(handle)) handle.onRelease(() -> subscribers.remove(handle));
+        }
+
+        public void publish() {
+            if (!subscribers.isEmpty()) List.copyOf(subscribers).forEach(Interval.Handle::invalidate);
+        }
+    }
 }

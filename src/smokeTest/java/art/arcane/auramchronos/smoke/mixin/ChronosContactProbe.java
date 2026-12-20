@@ -21,9 +21,16 @@ import net.minecraft.world.phys.shapes.VoxelShape;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(HopperBlockEntity.class)
 abstract class ChronosContactProbe {
+    @Inject(method = "pushItemsTick", at = @At("HEAD"))
+    private static void chronosSmoke$entered(Level world, BlockPos pos, BlockState state, HopperBlockEntity hopper, CallbackInfo info) {
+        art.arcane.auramchronos.smoke.EngineReplay.visit(hopper, true);
+    }
+
     @Shadow protected abstract NonNullList<ItemStack> getItems();
 
     @WrapOperation(method = "tryMoveItems", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/level/block/entity/HopperBlockEntity;isEmpty()Z"))

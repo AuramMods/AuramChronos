@@ -2,16 +2,23 @@ package art.arcane.auramchronos.api;
 
 import java.util.Objects;
 import java.util.function.IntConsumer;
+import java.util.function.LongConsumer;
 
 public sealed interface Interval {
     enum Rest implements Interval { UNTIL_INPUT, NEXT_TURN }
 
     record AtTime(long gameTime) implements Interval {}
 
-    record Running(int deadline, IntConsumer advance) implements Interval {
+    record Waiting(LongConsumer timestamp) implements Interval {
+        public Waiting { Objects.requireNonNull(timestamp); }
+    }
+
+    record Running(int deadline, IntConsumer advance, LongConsumer timestamp) implements Interval {
+        public Running(int deadline, IntConsumer advance) { this(deadline, advance, ignored -> {}); }
         public Running {
             if (deadline < 1) throw new IllegalArgumentException("Expected a future transition");
             Objects.requireNonNull(advance);
+            Objects.requireNonNull(timestamp);
         }
     }
 

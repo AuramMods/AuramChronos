@@ -27,8 +27,10 @@ class EventOrder<Entry> extends AbstractList<Entry> {
     private Slot<Entry> current;
 
     private final class Clock {
-        private long time, authorizedPass;
+        private long time, authorizedPass, previousTime, gameTime;
+        private int waiting;
         private final TreeMap<Long, LinkedHashSet<Ticket>> events = new TreeMap<>();
+        boolean empty() { return waiting == 0 && events.isEmpty(); }
     }
 
     private final class Ticket implements Interval.Handle {
@@ -39,6 +41,7 @@ class EventOrder<Entry> extends AbstractList<Entry> {
         private final long due;
         private long applied;
         private Interval.Running model;
+        private Interval.Waiting wait;
         private List<Runnable> cleanup;
         private Runnable effect;
         private boolean pending = true;
@@ -53,6 +56,12 @@ class EventOrder<Entry> extends AbstractList<Entry> {
                 applied = clock.time;
                 due = applied + run.deadline();
                 clock.events.computeIfAbsent(due, ignored -> new LinkedHashSet<>()).add(this);
+            } else if (interval instanceof Interval.Waiting blocked) {
+                wait = blocked;
+                clock = running.computeIfAbsent(chunk, ignored -> new Clock());
+                clock.waiting++;
+                applied = clock.time;
+                due = Long.MAX_VALUE;
             } else if (interval instanceof Interval.AtTime event) {
                 clock = null;
                 due = event.gameTime();
@@ -67,7 +76,7 @@ class EventOrder<Entry> extends AbstractList<Entry> {
 
         @Override public void eachTurn(Runnable action) {
             if (!pending) return;
-            if (clock == null || effect != null) throw new IllegalStateException("Expected one running service");
+            if (model == null || effect != null) throw new IllegalStateException("Expected one running service");
             effect = java.util.Objects.requireNonNull(action);
             ready.put(slot.order(), slot);
         }
@@ -87,10 +96,17 @@ class EventOrder<Entry> extends AbstractList<Entry> {
             if (clock.authorizedPass == pass && cursor < slot.order()) visible--;
             long through = Math.min(visible, due - 1);
             if (through <= applied) return;
+            long timestamp = through == clock.time ? clock.gameTime : clock.previousTime;
+            if (wait != null) {
+                applied = through;
+                wait.timestamp().accept(timestamp);
+                return;
+            }
             int turns = Math.toIntExact(through - applied);
             applied = through;
             elapsed += turns;
             model.advance().accept(turns);
+            model.timestamp().accept(timestamp);
         }
 
         @Override public void invalidate() {
@@ -98,10 +114,13 @@ class EventOrder<Entry> extends AbstractList<Entry> {
             observe();
             if (!pending) return;
             if (clock != null) {
-                var bucket = clock.events.get(due);
-                bucket.remove(this);
-                if (bucket.isEmpty()) clock.events.remove(due);
-                if (clock.events.isEmpty()) running.remove(chunk);
+                if (wait != null) clock.waiting--;
+                else {
+                    var bucket = clock.events.get(due);
+                    bucket.remove(this);
+                    if (bucket.isEmpty()) clock.events.remove(due);
+                }
+                if (clock.empty()) running.remove(chunk);
             } else if (absolute) {
                 var bucket = calendar.get(due);
                 bucket.remove(this);
@@ -113,6 +132,7 @@ class EventOrder<Entry> extends AbstractList<Entry> {
         void release() {
             pending = false;
             model = null;
+            wait = null;
             scheduled.remove(slot);
             ready.put(slot.order(), slot);
             if (cleanup != null) {
@@ -188,6 +208,8 @@ class EventOrder<Entry> extends AbstractList<Entry> {
             if (!eligible.test(group.getKey())) continue;
             var clock = group.getValue();
             clock.authorizedPass = pass;
+            clock.previousTime = clock.gameTime;
+            clock.gameTime = lastTime;
             var due = clock.events.remove(++clock.time);
             if (due == null) continue;
             for (var ticket : due) {
@@ -195,7 +217,7 @@ class EventOrder<Entry> extends AbstractList<Entry> {
                 ticket.release();
                 transitions++;
             }
-            if (clock.events.isEmpty()) clocks.remove();
+            if (clock.empty()) clocks.remove();
         }
     }
 

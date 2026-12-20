@@ -2,6 +2,7 @@ package art.arcane.auramchronos.mixin.minecraft;
 
 import art.arcane.auramchronos.MachineDispatch;
 import art.arcane.auramchronos.MachineEngine;
+import art.arcane.auramchronos.api.Inputs;
 import art.arcane.auramchronos.api.Interval;
 import org.spongepowered.asm.mixin.Unique;
 import net.minecraft.world.level.block.entity.BlockEntity;
@@ -13,14 +14,23 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import net.minecraft.nbt.CompoundTag;
 
 @Mixin(BlockEntity.class)
-abstract class ChronosWake implements MachineEngine.Access {
+abstract class ChronosWake implements MachineEngine.Access, MachineEngine.Input {
     @Unique private Interval.Handle auramchronos$handle;
     @Unique private long auramchronos$revision;
+    @Unique private Inputs.Changes auramchronos$changes;
 
     @Override public Interval.Handle auramchronos$interval() { return auramchronos$handle; }
     @Override public void auramchronos$interval(Interval.Handle handle) { auramchronos$handle = handle; }
     @Override public long auramchronos$revision() { return auramchronos$revision; }
-    @Override public void auramchronos$edited() { auramchronos$revision++; }
+    @Override public void auramchronos$edited() {
+        auramchronos$revision++;
+        if (auramchronos$changes != null) auramchronos$changes.publish();
+    }
+
+    @Override public void auramchronos$watch(Interval.Handle handle) {
+        if (auramchronos$changes == null) auramchronos$changes = new Inputs.Changes();
+        auramchronos$changes.watch(handle);
+    }
 
     @Inject(method = "saveWithoutMetadata", at = @At("HEAD"))
     private void auramchronos$snapshot(CallbackInfoReturnable<CompoundTag> info) { MachineEngine.observe(this); }

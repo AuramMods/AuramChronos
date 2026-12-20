@@ -26,7 +26,8 @@ the current state and returns control to ordinary tickers. `/chronos engine true
 enrolls machines on their next authorized visit. `/chronos status` reports
 the current dimension's event counts separately from older site experiments.
 `scheduled` includes input subscriptions; `advancingChunks` only includes
-chunks with running intervals. Removing the flag restores the original list.
+chunks with running intervals or observable transfer clocks. Removing the flag
+restores the original list.
 
 Run the pack's `scripts/chronos.py` with the two matching jars, `--run`,
 `--jvm=-Dauramchronos.engine=true --jvm=-Dlab.engine=true` for a paired
