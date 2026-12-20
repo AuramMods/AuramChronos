@@ -1,8 +1,9 @@
 # AuramChronos
 
 Auram's opt-in simulation engine for Minecraft 1.20.1, Forge 47.4.10 and Java 17.
-Use a disposable copy. The pack default is off. The released jar and this source
-build can have the same version. Use the file hash to tell them apart.
+The engine is off by default. With AuramChronos 1.0.1 installed, add
+`-Dauramchronos.engine=true` to the server or integrated client's Java arguments
+and restart. Use a test world first. No lab jar is needed to play.
 
 ## Try it
 
@@ -11,7 +12,7 @@ Use AuramCore 1.0.426 or newer in the pack. Older Core builds contain duplicate 
 
 ```sh
 ./gradlew clean build --no-daemon
-jar="$PWD/build/libs/AuramChronos-1.0.0.jar"
+jar="$PWD/build/libs/AuramChronos-1.0.1.jar"
 java -cp "$jar" examples/Press.java
 cd /path/to/Auram
 python3 scripts/chronos.py "$jar" --demo
@@ -24,8 +25,7 @@ path. See the [lab guide](https://github.com/AuramMods/Auram/blob/main/docs/CHRO
 for prerequisites, client checks and how to read the report. The
 [coverage matrix](ENGINE.md) records tested families and where they still call the host.
 
-For manual play replace the copied instance's Chronos jar with the production jar
-only. Do not install the slim or smoke jar. Start with `-Dauramchronos.engine=true`.
+For manual play use only the production jar. Do not install the slim or smoke jar.
 Workers default to half the reported processors, capped at four. Override with
 `-Dauramchronos.workers=4`. Tracing is off unless you set `-Dauramchronos.capture=8192`
 or enable it in game. Operators with permission level 2 can use:

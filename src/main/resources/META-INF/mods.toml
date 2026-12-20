@@ -7,7 +7,7 @@ modId="auramchronos"
 version="${file.jarVersion}"
 displayName="AuramChronos"
 authors="cyberpwn"
-description="Opt-in server tick diagnostics and validated vanilla simulation optimizations for Auram."
+description="Opt-in server simulation for Auram with event-driven machines, parallel workers and tick diagnostics."
 
 [[dependencies.auramchronos]]
 modId="minecraft"
