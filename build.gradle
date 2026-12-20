@@ -49,6 +49,7 @@ dependencies {
     }
     compileOnly(fg.deobf('auram.pack:sable-forge-1.20.1-2.0.5-port.1:4ca464af7702b9dc926ffe69a95b394f643eb001') { transitive = false })
     compileOnly('auram.pack:cofh_core-1.20.1-11.0.2.56:5d63ceb4d526bf63ec93775c47fd5b62f420a0a8') { transitive = false }
+    compileOnly('auram.pack:FarmersDelight-1.20.1-1.2.9:5d63ceb4d526bf63ec93775c47fd5b62f420a0a8') { transitive = false }
     smokeTestCompileOnly('auram.pack:AuramAdapt-3.0.7:4a9b05e974e5f605c9b660c472aa65bc068ac683') { transitive = false }
     testImplementation 'junit:junit:4.13.2'
 }

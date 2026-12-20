@@ -59,7 +59,7 @@ public final class Cooking {
         void auramchronos$listen(Interval.Handle handle);
     }
 
-    private record Cooker<Live, State>(Class<Live> type, Traits hooks) implements Machines.Fields<Live, State, Run> {
+    record Cooker<Live, State>(Class<Live> type, Traits hooks) implements Machines.Fields<Live, State, Run> {
         @SuppressWarnings("unchecked")
         private Heat<State> binding(Live live) { return (Heat<State>) live; }
         public State read(Live live) { return binding(live).auramchronos$heat(); }
@@ -67,7 +67,7 @@ public final class Cooking {
         public void subscribe(Live live, Interval.Handle handle) { binding(live).auramchronos$listen(handle); }
     }
 
-    private static final Traits COOK = new Traits(Clock.ELIGIBLE_CALL,
+    static final Traits COOK = new Traits(Clock.ELIGIBLE_CALL,
             Set.of(new Port("recipes", Direction.BOTH, Scope.GLOBAL), new Port("slots", Direction.BOTH, Scope.LOCAL)),
             Set.of("automation", "save", "comparator"), Set.of(Effect.INVENTORY, Effect.EVENT, Effect.SIGNAL, Effect.RNG),
             Set.of(Wake.INPUT, Wake.OUTPUT, Wake.DEADLINE, Wake.RELOAD, Wake.REMOVE), Set.of(Stop.CALLBACK, Stop.COMPLETION));
