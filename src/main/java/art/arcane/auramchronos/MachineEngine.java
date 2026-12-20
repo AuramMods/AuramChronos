@@ -46,6 +46,7 @@ public final class MachineEngine extends EventOrder<TickingBlockEntity> {
     private Session session;
     private double centerX, centerZ, diameter;
     private final Map<Long, Set<Interval.Handle>> blocks = new HashMap<>();
+    private final AreaInputs areas = new AreaInputs();
     private final Map<Operations.Key, Long> hosted = new HashMap<>();
 
     public interface Order {
@@ -213,6 +214,7 @@ public final class MachineEngine extends EventOrder<TickingBlockEntity> {
         counts.put("enabled", engine.session().enabled ? 1L : 0L);
         counts.put("generation", engine.session().catalog.generation());
         engine.session().network.counts(counts);
+        engine.areas.counts(counts);
         var runtime = Chronos.owner(engine.world.getServer());
         if (runtime != null) {
             counts.put("workers", (long) runtime.workers());
@@ -406,6 +408,18 @@ public final class MachineEngine extends EventOrder<TickingBlockEntity> {
                 return super.set(index, stack);
             }
         };
+    }
+
+    public static void watchArea(Level world, net.minecraft.world.phys.AABB bounds, Class<?> kind, Interval.Handle handle) {
+        var engine = engine(world);
+        if (engine == null) handle.invalidate();
+        else engine.areas.watch(bounds, kind, handle);
+    }
+
+    public static void entered(net.minecraft.world.entity.Entity entity) {
+        if (!INSTALLED || !(entity.level() instanceof ServerLevel world) || !world.getServer().isSameThread()) return;
+        var engine = engine(world);
+        if (engine != null) engine.areas.entered(entity, entity.getBoundingBox());
     }
 
     public static void watch(Level world, BlockPos pos, Interval.Handle handle) {

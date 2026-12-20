@@ -1,5 +1,6 @@
 package art.arcane.auramchronos.mixin.minecraft;
 
+import art.arcane.auramchronos.MachineEngine;
 import art.arcane.auramchronos.api.Inputs;
 import art.arcane.auramchronos.api.Interval;
 import net.minecraft.world.entity.Entity;
@@ -26,6 +27,12 @@ abstract class ChronosPosition implements Inputs.PositionSource {
     @Inject(method = "setPosRaw", at = @At(value = "FIELD", opcode = Opcodes.PUTFIELD,
             target = "Lnet/minecraft/world/entity/Entity;position:Lnet/minecraft/world/phys/Vec3;"))
     private void auramchronos$move(CallbackInfo info) { auramchronos$positionChanged(); }
+
+    @Inject(method = "setBoundingBox", at = @At("RETURN"))
+    private void auramchronos$bounds(CallbackInfo info) {
+        var entity = (Entity) (Object) this;
+        if (MachineEngine.INSTALLED && entity.isAddedToWorld()) MachineEngine.entered(entity);
+    }
 
     @Inject(method = {"setRemoved", "setUUID", "setLevel"}, at = @At("HEAD"))
     private void auramchronos$leave(CallbackInfo info) { auramchronos$positionChanged(); }

@@ -7,6 +7,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntityTicker;
+import net.minecraft.world.phys.AABB;
 import net.minecraftforge.fluids.FluidStack;
 
 import java.util.LinkedHashSet;
@@ -30,6 +31,9 @@ public final class Inputs {
     }
     public static void watch(BlockEntity machine, Interval.Handle handle) { ((MachineEngine.Input) machine).auramchronos$watch(handle); }
     public static void watch(Level world, BlockPos pos, Interval.Handle handle) { MachineEngine.watch(world, pos, handle); }
+    public static void watchArea(Level world, AABB bounds, Class<?> kind, Interval.Handle handle) {
+        MachineEngine.watchArea(world, bounds, kind, handle);
+    }
     public static void watchPosition(Entity entity, Interval.Handle handle) {
         ((PositionSource) entity).auramchronos$watchPosition(handle);
     }

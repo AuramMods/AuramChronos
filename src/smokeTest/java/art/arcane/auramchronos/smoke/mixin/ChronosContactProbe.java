@@ -2,6 +2,7 @@ package art.arcane.auramchronos.smoke.mixin;
 
 import art.arcane.auramchronos.smoke.BarrelScan;
 import art.arcane.auramchronos.smoke.ChronosWorkshop;
+import art.arcane.auramchronos.smoke.EngineReplay;
 import art.arcane.auramchronos.smoke.HopperContents;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
@@ -14,6 +15,7 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.HopperBlock;
+import net.minecraft.world.level.block.entity.Hopper;
 import net.minecraft.world.level.block.entity.HopperBlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.shapes.BooleanOp;
@@ -23,12 +25,26 @@ import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
+
+import java.util.function.BooleanSupplier;
 
 @Mixin(HopperBlockEntity.class)
 abstract class ChronosContactProbe {
     @Inject(method = "pushItemsTick", at = @At("HEAD"))
     private static void chronosSmoke$entered(Level world, BlockPos pos, BlockState state, HopperBlockEntity hopper, CallbackInfo info) {
-        art.arcane.auramchronos.smoke.EngineReplay.visit(hopper, true);
+        EngineReplay.visit(hopper, true);
+    }
+
+    @Inject(method = "tryMoveItems", at = @At("RETURN"))
+    private static void chronosSmoke$moved(Level world, BlockPos pos, BlockState state, HopperBlockEntity hopper,
+                                            BooleanSupplier pull, CallbackInfoReturnable<Boolean> info) {
+        if (info.getReturnValueZ()) EngineReplay.effect(hopper, "moved");
+    }
+
+    @Inject(method = "getSourceContainer", at = @At("HEAD"))
+    private static void chronosSmoke$source(Level world, Hopper source, CallbackInfoReturnable<Container> info) {
+        if (source instanceof HopperBlockEntity hopper) EngineReplay.effect(hopper, "source");
     }
 
     @Shadow protected abstract NonNullList<ItemStack> getItems();

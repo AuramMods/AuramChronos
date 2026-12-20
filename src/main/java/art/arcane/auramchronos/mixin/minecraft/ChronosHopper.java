@@ -17,6 +17,7 @@ import net.minecraft.world.level.block.entity.Hopper;
 import net.minecraft.world.level.block.state.BlockState;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
@@ -29,17 +30,25 @@ import java.util.function.BooleanSupplier;
 abstract class ChronosHopper implements Transfers.Fields {
     @Shadow private int cooldownTime;
     @Shadow private long tickedGameTime;
+    @Unique private boolean auramchronos$vacant;
     @Shadow private static boolean tryMoveItems(Level level, BlockPos pos, BlockState state, HopperBlockEntity machine,
                                                BooleanSupplier pull) { throw new AssertionError(); }
 
     @Override public int auramchronos$remaining() { return cooldownTime; }
     @Override public void auramchronos$time(long time) { tickedGameTime = time; }
     @Override public void auramchronos$remaining(int turns) { cooldownTime = turns; }
-    @Override public void auramchronos$transfer() {
+    @Override public boolean auramchronos$emptyAfterTransfer() {
         var machine = (HopperBlockEntity) (Object) this;
         var world = machine.getLevel();
-        tryMoveItems(world, machine.getBlockPos(), machine.getBlockState(), machine,
-                () -> HopperBlockEntity.suckInItems(world, machine));
+        boolean previous = auramchronos$vacant;
+        auramchronos$vacant = false;
+        try {
+            boolean moved = tryMoveItems(world, machine.getBlockPos(), machine.getBlockState(), machine,
+                    () -> HopperBlockEntity.suckInItems(world, machine));
+            return !moved && auramchronos$vacant;
+        } finally {
+            auramchronos$vacant = previous;
+        }
     }
 
     @Inject(method = {"isOnCooldown", "isOnCustomCooldown"}, at = @At("HEAD"))
@@ -63,11 +72,11 @@ abstract class ChronosHopper implements Transfers.Fields {
     @WrapOperation(method = "suckInItems", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/level/block/entity/HopperBlockEntity;getItemsAtAndAbove(Lnet/minecraft/world/level/Level;Lnet/minecraft/world/level/block/entity/Hopper;)Ljava/util/List;"))
     private static List<ItemEntity> auramchronos$pickup(Level world, Hopper source, Operation<List<ItemEntity>> original) {
         var runtime = Chronos.current(world, Chronos.Site.PICKUP);
-        if (runtime != null && source instanceof HopperBlockEntity hopper) {
-            var items = runtime.reads().pickup(world, hopper);
-            if (items != null) return items;
-        }
-        return original.call(world, source);
+        if (!(source instanceof HopperBlockEntity hopper)) return original.call(world, source);
+        var items = runtime == null ? null : runtime.reads().pickup(world, hopper);
+        if (items == null) items = original.call(world, source);
+        if (MachineEngine.INSTALLED) ((ChronosHopper) (Object) hopper).auramchronos$vacant = items.isEmpty();
+        return items;
     }
 
     @WrapMethod(method = "pushItemsTick")

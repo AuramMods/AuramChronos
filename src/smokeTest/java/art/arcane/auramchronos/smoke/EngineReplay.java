@@ -162,7 +162,7 @@ public final class EngineReplay {
         transients.before(world, turn, witness);
         piston.before(world, turn, witness);
         skulls.before(world, turn, witness);
-        transfers.before(world, turn);
+        transfers.before(world, turn, witness);
         events.before(world, turn, enabled);
         if (thermal != null) thermal.before(world, turn);
         if (kitchen != null) kitchen.before(world, turn);

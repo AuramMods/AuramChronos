@@ -4,14 +4,19 @@ import art.arcane.auramchronos.api.Inputs;
 import art.arcane.auramchronos.api.Interval;
 import art.arcane.auramchronos.api.Machines;
 import net.minecraft.core.BlockPos;
+import net.minecraft.world.Container;
+import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.HopperBlock;
 import net.minecraft.world.level.block.entity.BarrelBlockEntity;
 import net.minecraft.world.level.block.entity.AbstractFurnaceBlockEntity;
 import net.minecraft.world.level.block.entity.BlastFurnaceBlockEntity;
 import net.minecraft.world.level.block.entity.FurnaceBlockEntity;
+import net.minecraft.world.level.block.entity.Hopper;
 import net.minecraft.world.level.block.entity.HopperBlockEntity;
 import net.minecraft.world.level.block.entity.SmokerBlockEntity;
+import net.minecraft.world.phys.AABB;
 import net.minecraftforge.common.capabilities.ForgeCapabilities;
 import net.minecraftforge.items.VanillaHopperItemHandler;
 import net.minecraftforge.items.wrapper.InvWrapper;
@@ -30,7 +35,7 @@ public final class Transfers implements Machines.Fields<HopperBlockEntity, Trans
         int auramchronos$remaining();
         void auramchronos$time(long time);
         void auramchronos$remaining(int turns);
-        void auramchronos$transfer();
+        boolean auramchronos$emptyAfterTransfer();
     }
 
     public interface Inventory {
@@ -43,7 +48,7 @@ public final class Transfers implements Machines.Fields<HopperBlockEntity, Trans
             new Port("facing", Direction.WRITE, Scope.NEIGHBOR)),
             Set.of("sided-automation", "last-transfer", "save", "redstone", "entity-contact"),
             Set.of(Effect.WRITE_COUNTER, Effect.INVENTORY, Effect.EVENT, Effect.SIGNAL, Effect.RNG),
-            Set.of(Wake.DEADLINE, Wake.INPUT, Wake.OUTPUT, Wake.REMOVE), Set.of(Stop.CALLBACK, Stop.UNKNOWN, Stop.RNG));
+            Set.of(Wake.DEADLINE, Wake.INPUT, Wake.OUTPUT, Wake.REMOVE, Wake.MOVE), Set.of(Stop.CALLBACK, Stop.UNKNOWN, Stop.RNG));
 
     static void register(Machines machines) {
         machines.register(SCHEMA, Machines.block("minecraft:hopper"), Machines.Source.ADAPTED,
@@ -66,22 +71,22 @@ public final class Transfers implements Machines.Fields<HopperBlockEntity, Trans
         var fields = (Fields) live;
         fields.auramchronos$remaining(action.remaining);
         fields.auramchronos$time(action.time);
-        if (action.attempt) fields.auramchronos$transfer();
+        boolean emptyPickup = action.attempt && fields.auramchronos$emptyAfterTransfer();
         int remaining = fields.auramchronos$remaining();
         if (remaining > 1) return new Interval.Running(remaining,
                 turns -> fields.auramchronos$remaining(fields.auramchronos$remaining() - turns), fields::auramchronos$time);
         if (remaining != 0 || live.isRemoved()) return Interval.Rest.NEXT_TURN;
-        if (!live.getBlockState().getValue(HopperBlock.ENABLED) || blocked(live, null))
+        if (!live.getBlockState().getValue(HopperBlock.ENABLED) || blocked(live, emptyPickup, null))
             return new Interval.Waiting(fields::auramchronos$time);
         return Interval.Rest.NEXT_TURN;
     }
 
     @Override public void subscribe(HopperBlockEntity live, Interval.Handle handle) {
         if (((Fields) live).auramchronos$remaining() == 0 && live.getBlockState().getValue(HopperBlock.ENABLED)
-                && !blocked(live, handle)) handle.invalidate();
+                && !blocked(live, true, handle)) handle.invalidate();
     }
 
-    private static boolean blocked(HopperBlockEntity live, Interval.Handle handle) {
+    private static boolean blocked(HopperBlockEntity live, boolean emptyPickup, Interval.Handle handle) {
         var slots = ((Inventory) live).auramchronos$slots();
         if (slots == null) return false;
         if (handle != null) slots.forEach(stack -> Inputs.watch(stack, handle));
@@ -89,8 +94,17 @@ public final class Transfers implements Machines.Fields<HopperBlockEntity, Trans
             var facing = live.getBlockState().getValue(HopperBlock.FACING);
             if (!closed(live, live.getBlockPos().relative(facing), facing.getOpposite(), false, handle)) return false;
         }
-        return slots.stream().allMatch(stack -> !stack.isEmpty() && stack.getCount() == stack.getMaxStackSize())
-                || closed(live, live.getBlockPos().above(), net.minecraft.core.Direction.DOWN, true, handle);
+        if (slots.stream().allMatch(stack -> !stack.isEmpty() && stack.getCount() == stack.getMaxStackSize())) return true;
+        var above = live.getBlockPos().above();
+        var world = live.getLevel();
+        if (!emptyPickup || live.getSuckShape() != Hopper.SUCK || !world.getBlockState(above).is(Blocks.AIR))
+            return closed(live, above, net.minecraft.core.Direction.DOWN, true, handle);
+        if (handle != null) {
+            Inputs.watch(world, above, handle);
+            Inputs.watchArea(world, new AABB(above), Container.class, handle);
+            Inputs.watchArea(world, Hopper.SUCK.bounds().move(live.getBlockPos()), ItemEntity.class, handle);
+        }
+        return true;
     }
 
     private static boolean closed(HopperBlockEntity live, BlockPos pos, net.minecraft.core.Direction side, boolean source, Interval.Handle handle) {
