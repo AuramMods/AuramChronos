@@ -22,6 +22,7 @@
     "ChronosTickerAccess",
     "ChronosCampfireProbe",
     "ChronosOvenProbe",
+    "ChronosThermalProbe",
     "ChronosStandProbe",
     "ChronosShulkerProbe",
     "ChronosContactProbe",

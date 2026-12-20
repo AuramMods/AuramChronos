@@ -29,6 +29,7 @@ public final class EngineReplay {
     private final EngineCookingReplay cooking = new EngineCookingReplay();
     private final EngineTransferReplay transfers = new EngineTransferReplay();
     private final EngineEventReplay events = new EngineEventReplay();
+    private final EngineThermalReplay thermal = net.minecraftforge.fml.ModList.get().isLoaded("thermal_expansion") ? new EngineThermalReplay() : null;
     private BrewingStandBlockEntity stand, interrupted, idle;
     private ShulkerBoxBlockEntity box;
     private BlockEntity detector;
@@ -51,6 +52,7 @@ public final class EngineReplay {
         if (trial == null) return;
         trial.cooking.visit(machine, body);
         trial.transfers.visit(machine, body);
+        if (trial.thermal != null) trial.thermal.visit(machine, body);
         if (machine == trial.stand) {
             if (body) trial.nativeCalls++;
             else trial.bound++;
@@ -80,7 +82,7 @@ public final class EngineReplay {
         var adjacent = EngineTransferReplay.EDGE.east();
         if (!world.shouldTickBlocksAt(adjacent) || !world.areEntitiesLoaded(ChunkPos.asLong(adjacent))) return;
         if (turn == 0) {
-            if (world.getGameTime() % 20 != 0) return;
+            if (world.getGameTime() % 40 != 0) return;
             MachineEngine.enable(world, enabled);
             world.setDayTime(6000);
             world.setWeatherParameters(10000, 0, false, false);
@@ -101,6 +103,7 @@ public final class EngineReplay {
         cooking.before(world, turn);
         transfers.before(world, turn);
         events.before(world, turn, enabled);
+        if (thermal != null) thermal.before(world, turn);
         if (turn == 3 || turn == 80) box.triggerEvent(1, 1);
         if (turn == 33 || turn == 85) box.triggerEvent(1, 0);
         if (turn == 195) world.setDayTime(18000);
@@ -115,6 +118,7 @@ public final class EngineReplay {
         cooking.after(turn, enabled);
         transfers.after(world, turn, enabled);
         events.after(world, turn, enabled);
+        if (thermal != null) thermal.after(turn, enabled);
         var row = box.getAnimationStatus() + ":" + box.getProgress(0) + ":" + box.getProgress(1)
                 + ":" + world.getBlockState(LIGHT).getValue(DaylightDetectorBlock.POWER);
         if (!enabled) motion.add(row);
@@ -129,7 +133,8 @@ public final class EngineReplay {
         if (turn != 404) return;
         if (PotionUtils.getPotion(stand.getItem(0)) != Potions.AWKWARD) throw new AssertionError("Missing brew: " + stand.saveWithoutMetadata());
         String result = "engine=" + enabled + " bound=" + bound + " body=" + nativeCalls + " idle=" + idleVisits
-                + " lid=" + lidVisits + " daylight=" + signalVisits + cooking.counts() + transfers.counts() + " " + MachineEngine.status(world) + "\n";
+                + " lid=" + lidVisits + " daylight=" + signalVisits + cooking.counts() + transfers.counts()
+                + (thermal == null ? "" : thermal.counts()) + " " + MachineEngine.status(world) + "\n";
         Files.writeString(Path.of("engine-visits.txt"), result, java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.APPEND);
         if (!enabled) {
             if (bound != 404 || nativeCalls != 404 || lidVisits != 404 || signalVisits != 404) throw new AssertionError(result);

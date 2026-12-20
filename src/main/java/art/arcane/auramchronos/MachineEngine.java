@@ -65,6 +65,7 @@ public final class MachineEngine extends EventOrder<TickingBlockEntity> {
 
         Session() {
             if (INSTALLED) VanillaMachines.register(definitions);
+            if (INSTALLED && ModList.get().isLoaded("thermal_expansion")) Thermal.register(definitions);
             MinecraftForge.EVENT_BUS.post(new RegisterMachines(definitions));
             catalog = definitions.resolve(1);
             authored = catalog.ports().values().stream().anyMatch(port -> port.source() == Machines.Source.AUTHORED);

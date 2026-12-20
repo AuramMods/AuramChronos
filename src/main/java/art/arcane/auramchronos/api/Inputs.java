@@ -6,6 +6,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntityTicker;
+import net.minecraftforge.fluids.FluidStack;
 
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -21,6 +22,11 @@ public final class Inputs {
     public static void change(Object machine) { MachineEngine.change(machine); }
     public static long revision(BlockEntity machine) { return ((MachineEngine.Access) machine).auramchronos$revision(); }
     public static void watch(ItemStack stack, Interval.Handle handle) { MachineEngine.watch(stack, handle); }
+    public static void watch(FluidStack stack, Interval.Handle handle) {
+        if (stack == FluidStack.EMPTY) return;
+        ((MachineEngine.Input) stack).auramchronos$watch(handle);
+        if (stack.getTag() instanceof MachineEngine.Input tag) tag.auramchronos$watch(handle);
+    }
     public static void watch(BlockEntity machine, Interval.Handle handle) { ((MachineEngine.Input) machine).auramchronos$watch(handle); }
     public static void watch(Level world, BlockPos pos, Interval.Handle handle) { MachineEngine.watch(world, pos, handle); }
 
