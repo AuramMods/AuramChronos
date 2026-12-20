@@ -104,6 +104,7 @@ public final class VanillaMachines {
     static void register(Machines machines) {
         Cooking.register(machines);
         Transfers.register(machines);
+        GameEvents.register(machines);
         machines.register(SCHEMA, block("minecraft:brewing_stand"), ADAPTED, STAND, new Stand());
         machines.register(SCHEMA, block("minecraft:daylight_detector"), ADAPTED, DAYLIGHT, new Detector());
         var base = block("minecraft:shulker_box");

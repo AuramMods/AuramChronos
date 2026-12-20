@@ -17,6 +17,7 @@ public final class Inputs {
         return MachineEngine.INSTALLED ? MachineEngine.adapt(original) : original;
     }
     public static void observe(Object machine) { MachineEngine.observe(machine); }
+    public static boolean dispatch(Level world, Operations.Key key, Object input) { return MachineEngine.dispatch(world, key, input); }
     public static void change(Object machine) { MachineEngine.change(machine); }
     public static long revision(BlockEntity machine) { return ((MachineEngine.Access) machine).auramchronos$revision(); }
     public static void watch(ItemStack stack, Interval.Handle handle) { MachineEngine.watch(stack, handle); }

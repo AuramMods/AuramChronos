@@ -2,6 +2,7 @@ package art.arcane.auramchronos;
 
 import art.arcane.auramchronos.api.Interval;
 import art.arcane.auramchronos.api.Machines;
+import art.arcane.auramchronos.api.Operations;
 import art.arcane.auramchronos.api.RegisterMachines;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.MinecraftServer;
@@ -42,6 +43,7 @@ public final class MachineEngine extends EventOrder<TickingBlockEntity> {
     private Session session;
     private double centerX, centerZ, diameter;
     private final Map<Long, Set<Interval.Handle>> blocks = new HashMap<>();
+    private final Map<Operations.Key, Long> hosted = new HashMap<>();
 
     public interface Access {
         Interval.Handle auramchronos$interval();
@@ -132,7 +134,19 @@ public final class MachineEngine extends EventOrder<TickingBlockEntity> {
         var counts = new java.util.LinkedHashMap<>(engine.counts());
         counts.put("enabled", engine.session().enabled ? 1L : 0L);
         counts.put("generation", engine.session().catalog.generation());
+        engine.hosted.forEach((key, count) -> counts.merge("event." + key.operation(), count, Long::sum));
         return counts;
+    }
+
+    public static boolean dispatch(Level level, Operations.Key key, Object input) {
+        var engine = engine(level);
+        if (engine == null || !engine.world.getServer().isSameThread()) return false;
+        var session = engine.session();
+        if (session == null || !session.enabled) return false;
+        var port = session.catalog.ports().get(key);
+        if (port == null || !(port.fields() instanceof Machines.Event<?, ?, ?>) || port.transition(input) == null) return false;
+        engine.hosted.merge(key, 1L, Long::sum);
+        return true;
     }
 
     public static void enable(Level level, boolean enabled) {

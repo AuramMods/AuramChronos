@@ -20,6 +20,14 @@ public final class Machines {
         default void subscribe(Live live, Interval.Handle handle) {}
     }
 
+    public interface Event<Live, State, Action> extends Fields<Live, State, Action> {
+        void apply(Live live, Action action);
+        @Override default Interval commit(Live live, Action action) {
+            apply(live, action);
+            return Interval.Rest.NEXT_TURN;
+        }
+    }
+
     public record Port<Live, State, Action>(Key key, Source source, Family<State, Action> family,
                                              Traits traits, Fields<Live, State, Action> fields) {
         public String reject(Object live) {

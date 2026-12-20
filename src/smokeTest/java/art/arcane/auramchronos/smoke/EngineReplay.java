@@ -28,6 +28,7 @@ public final class EngineReplay {
     private final List<String> active = new ArrayList<>();
     private final EngineCookingReplay cooking = new EngineCookingReplay();
     private final EngineTransferReplay transfers = new EngineTransferReplay();
+    private final EngineEventReplay events = new EngineEventReplay();
     private BrewingStandBlockEntity stand, interrupted, idle;
     private ShulkerBoxBlockEntity box;
     private BlockEntity detector;
@@ -99,6 +100,7 @@ public final class EngineReplay {
         NoTicker.before(world, turn, enabled);
         cooking.before(world, turn);
         transfers.before(world, turn);
+        events.before(world, turn, enabled);
         if (turn == 3 || turn == 80) box.triggerEvent(1, 1);
         if (turn == 33 || turn == 85) box.triggerEvent(1, 0);
         if (turn == 195) world.setDayTime(18000);
@@ -112,6 +114,7 @@ public final class EngineReplay {
         if (!started) return;
         cooking.after(turn, enabled);
         transfers.after(world, turn, enabled);
+        events.after(world, turn, enabled);
         var row = box.getAnimationStatus() + ":" + box.getProgress(0) + ":" + box.getProgress(1)
                 + ":" + world.getBlockState(LIGHT).getValue(DaylightDetectorBlock.POWER);
         if (!enabled) motion.add(row);

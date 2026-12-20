@@ -31,6 +31,7 @@ final class EngineTransferReplay {
     private FurnaceBlockEntity furnace;
 
     private BarrelBlockEntity barrel(ServerLevel world, BlockPos pos) {
+        if (world.getBlockEntity(pos) instanceof BarrelBlockEntity previous) previous.clearContent();
         world.setBlockAndUpdate(pos, Blocks.AIR.defaultBlockState());
         world.setBlockAndUpdate(pos, Blocks.BARREL.defaultBlockState());
         return (BarrelBlockEntity) world.getBlockEntity(pos);
