@@ -1,6 +1,5 @@
 package art.arcane.auramchronos.mixin.minecraft;
 
-import art.arcane.auramchronos.MachineDispatch;
 import art.arcane.auramchronos.MachineEngine;
 import art.arcane.auramchronos.api.Inputs;
 import art.arcane.auramchronos.api.Interval;
@@ -47,12 +46,10 @@ abstract class ChronosWake implements MachineEngine.Access, MachineEngine.Input 
     @Inject(method = {"load", "setLevel", "setBlockState", "setRemoved", "clearRemoved", "setChanged()V"}, at = @At("HEAD"))
     private void auramchronos$changed(CallbackInfo info) {
         if (MachineEngine.INSTALLED) MachineEngine.change(this);
-        if (MachineDispatch.SLEEP || MachineDispatch.RUNS) MachineDispatch.wake(this);
     }
 
     @Inject(method = "onChunkUnloaded", at = @At("HEAD"), remap = false)
     private void auramchronos$unload(CallbackInfo info) {
         if (MachineEngine.INSTALLED) MachineEngine.change(this);
-        if (MachineDispatch.SLEEP || MachineDispatch.RUNS) MachineDispatch.wake(this);
     }
 }

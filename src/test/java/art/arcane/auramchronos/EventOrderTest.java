@@ -10,6 +10,51 @@ import java.util.concurrent.atomic.AtomicInteger;
 import static org.junit.Assert.*;
 
 public class EventOrderTest {
+    @Test public void releaseCanWakePeersAtSameDeadlineAndInOtherChunks() {
+        var order = new EventOrder<String>();
+        order.addAll(List.of("source", "peer", "remote", "calendar", "second calendar"));
+        var released = new ArrayList<String>();
+        var elapsed = new AtomicInteger();
+        var handles = new ArrayList<Interval.Handle>();
+        order.dispatch(chunk -> true, 10).forEachRemaining(name -> {
+            var interval = name.contains("calendar") ? new Interval.AtTime(12)
+                    : Interval.after(name.equals("remote") ? 30 : 2, elapsed::addAndGet);
+            var handle = order.schedule(name.equals("remote") ? 2 : 1, interval);
+            handles.add(handle);
+            handle.onRelease(() -> released.add(name));
+        });
+        handles.get(0).onRelease(handles.get(1)::invalidate);
+        handles.get(0).onRelease(handles.get(2)::invalidate);
+        handles.get(3).onRelease(handles.get(4)::invalidate);
+        assertFalse(order.dispatch(chunk -> true, 11).hasNext());
+        var results = new ArrayList<String>();
+        order.dispatch(chunk -> true, 12).forEachRemaining(results::add);
+        assertEquals(order, results);
+        assertEquals(5, released.size());
+        assertEquals(3, elapsed.get());
+        assertEquals(0L, order.counts().get("scheduled").longValue());
+    }
+
+    @Test public void iteratorRemovalAndNewPendingEntriesPreserveDormantOrder() {
+        var order = new EventOrder<String>();
+        order.addAll(List.of("remove", "waiting", "host"));
+        var initial = order.dispatch(chunk -> true);
+        assertEquals("remove", initial.next());
+        initial.remove();
+        assertEquals("waiting", initial.next());
+        var ticket = order.schedule(0, Interval.Rest.UNTIL_INPUT);
+        assertEquals("host", initial.next());
+        assertFalse(initial.hasNext());
+        order.add("pending");
+        var visits = new ArrayList<String>();
+        order.dispatch(chunk -> true).forEachRemaining(visits::add);
+        assertEquals(List.of("host", "pending"), visits);
+        ticket.invalidate();
+        visits.clear();
+        order.dispatch(chunk -> true).forEachRemaining(visits::add);
+        assertEquals(List.of("waiting", "host", "pending"), visits);
+    }
+
     @Test public void sharedInputsWakeAllWaitersOnceAndReleaseTheClock() {
         var changes = new art.arcane.auramchronos.api.Inputs.Changes();
         var order = new EventOrder<String>();

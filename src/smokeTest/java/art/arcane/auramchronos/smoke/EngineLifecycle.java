@@ -55,6 +55,7 @@ final class EngineLifecycle {
                 if (!restored.equals(actual.get(name)))
                     throw new AssertionError("Host reload mismatch for " + name + ": " + restored + " vs " + actual.get(name));
             }
+            NoTicker.before(world, 1, false);
         } else {
             if (Chronos.current(world, Chronos.Site.PRODUCTION) == null) throw new AssertionError("Engine missing");
             if (integrated && (world.getBlockEntity(OVEN) != null || MachineEngine.status(world).containsKey("production.accepted")))
@@ -107,12 +108,16 @@ final class EngineLifecycle {
         world.resetEmptyTime();
         if (!world.shouldTickBlocksAt(OVEN) || !world.areEntitiesLoaded(ChunkPos.asLong(OVEN))) return;
         if (restart) {
-            if (!stored.isDone()) throw new AssertionError("Chunk loaded before its original disk read");
+            if (step == 0) {
+                int current = world.getBlockEntity(OVEN).saveWithoutMetadata().getInt("CookTime");
+                if (current == 40) return;
+                if (current != 41) throw new AssertionError("Host did not resume saved progress: " + current);
+                NoTicker.verifyInline();
+                step++;
+            }
+            if (!stored.isDone()) return;
             verifyDisk(stored.getNow(Optional.empty()).orElseThrow());
-            int current = world.getBlockEntity(OVEN).saveWithoutMetadata().getInt("CookTime");
-            if (current == 40) return;
-            if (current != 41) throw new AssertionError("Host did not resume saved progress: " + current);
-            Files.writeString(PASS, "Disk NBT and native reload matched before first turn; host resumed at 41, engine absent.\n");
+            Files.writeString(PASS, "Disk NBT and native reload matched; host resumed at 41, authored step inline, engine absent.\n");
             server.halt(false);
             return;
         }

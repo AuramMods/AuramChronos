@@ -240,26 +240,27 @@ class EventOrder<Entry> extends AbstractList<Entry> {
         return ticket;
     }
 
-    private void advance(LongPredicate eligible) {
-        var clocks = running.entrySet().iterator();
-        while (clocks.hasNext()) {
-            var group = clocks.next();
+    private void advance(LongPredicate eligible, boolean discontinuity) {
+        var deadlines = new ArrayList<Ticket>();
+        var dates = discontinuity ? calendar : calendar.headMap(lastTime, true);
+        dates.values().forEach(deadlines::addAll);
+        for (var group : running.entrySet()) {
             clockChecks++;
             if (!eligible.test(group.getKey())) continue;
             var clock = group.getValue();
             clock.authorizedPass = pass;
             clock.previousTime = clock.gameTime;
             clock.gameTime = lastTime;
-            var due = clock.events.remove(++clock.time);
+            var due = clock.events.get(++clock.time);
             var upcoming = clock.events.get(clock.time + 1);
             if (upcoming != null) upcoming.forEach(Ticket::prepareLastSpan);
-            if (due == null) continue;
-            for (var ticket : due) {
-                ticket.observe();
-                ticket.release("deadline");
-                transitions++;
-            }
-            if (clock.empty()) clocks.remove();
+            if (due != null) deadlines.addAll(due);
+        }
+        deadlines.sort(java.util.Comparator.comparingLong(ticket -> ticket.slot.order()));
+        for (var ticket : deadlines) {
+            if (!ticket.pending) continue;
+            ticket.invalidate(!ticket.absolute ? "deadline" : discontinuity ? "clock-change" : "game-time");
+            transitions++;
         }
     }
 
@@ -273,14 +274,7 @@ class EventOrder<Entry> extends AbstractList<Entry> {
         current = null;
         boolean discontinuity = gameTime != lastTime + 1;
         lastTime = gameTime;
-        while (!calendar.isEmpty() && (discontinuity || calendar.firstKey() <= gameTime)) {
-            var bucket = calendar.pollFirstEntry().getValue();
-            for (var ticket : bucket) {
-                ticket.release(discontinuity ? "clock-change" : "game-time");
-                transitions++;
-            }
-        }
-        advance(eligible);
+        advance(eligible, discontinuity);
         return new Iterator<>() {
             private int expected = modCount;
             private Slot<Entry> next;

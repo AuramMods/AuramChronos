@@ -1,16 +1,12 @@
 package art.arcane.auramchronos.mixin.minecraft;
 
-import art.arcane.auramchronos.IdleTickers;
 import art.arcane.auramchronos.Cooking;
 import art.arcane.auramchronos.MachineEngine;
 import art.arcane.auramchronos.api.Interval;
-import art.arcane.auramchronos.MachineDispatch;
-import art.arcane.auramchronos.TickOrder;
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.NonNullList;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.CampfireBlock;
 import net.minecraft.world.level.block.entity.CampfireBlockEntity;
@@ -25,17 +21,15 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Mixin(CampfireBlockEntity.class)
-abstract class ChronosCampfire implements IdleTickers.Fire, MachineDispatch.Sleeper, Cooking.Heat<Cooking.Hearth> {
+abstract class ChronosCampfire implements Cooking.Heat<Cooking.Hearth> {
     @Shadow @Final private int[] cookingProgress;
     @Shadow @Final private int[] cookingTime;
     @Shadow @Final private NonNullList<ItemStack> items;
 
     @ModifyExpressionValue(method = "<init>", at = @At(value = "INVOKE",
             target = "Lnet/minecraft/core/NonNullList;withSize(ILjava/lang/Object;)Lnet/minecraft/core/NonNullList;"))
-    private NonNullList<ItemStack> auramchronos$watch(NonNullList<ItemStack> initial, BlockPos pos, BlockState state) {
-        if (MachineEngine.INSTALLED) return MachineEngine.inventory(this, initial);
-        return MachineDispatch.ENABLED && ((Object) this).getClass() == CampfireBlockEntity.class && state.is(Blocks.CAMPFIRE)
-                ? MachineDispatch.watch(initial) : initial;
+    private NonNullList<ItemStack> auramchronos$watch(NonNullList<ItemStack> initial) {
+        return MachineEngine.INSTALLED ? MachineEngine.inventory(this, initial) : initial;
     }
 
     @Inject(method = "placeFood", at = @At("HEAD"))
@@ -93,13 +87,5 @@ abstract class ChronosCampfire implements IdleTickers.Fire, MachineDispatch.Slee
             active |= lit ? !items.get(slot).isEmpty() : cookingProgress[slot] > 0;
         }
         if (active) handle.eachTurn(this::auramchronos$signal);
-    }
-
-    @Override public IdleTickers.State auramchronos$cooldownState() {
-        return IdleTickers.cooling(cookingProgress);
-    }
-
-    @Override public TickOrder.Wake auramchronos$ticket() {
-        return MachineDispatch.cookingTicket((CampfireBlockEntity) (Object) this);
     }
 }

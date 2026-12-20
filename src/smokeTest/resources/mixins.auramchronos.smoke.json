@@ -17,7 +17,6 @@
     "ChronosPoiProbe",
     "ChronosWorkshopProbe",
     "ChronosDispatchProbe",
-    "ChronosOrderProbe",
     "ChronosDetectorProbe",
     "ChronosTickerAccess",
     "ChronosTypeAccess",

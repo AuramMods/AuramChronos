@@ -90,12 +90,10 @@ public final class ChronosLab {
     private BlockPos observationStand;
     private Chronos runtime;
     private CadenceReplay cadence;
-    private final RangeReplay range = RangeReplay.create(modes.length);
     private final PulseReplay pulses = PulseReplay.create();
     public static PulseReplay pulses() { return lab == null ? null : lab.pulses; }
     private final FlowReplay flow = FlowReplay.create(warmup, ticks);
     public static FlowReplay flow() { return lab == null ? null : lab.flow; }
-    public static RangeReplay range() { return lab == null ? null : lab.range; }
 
     static void detectorVisit(net.minecraft.world.level.block.entity.BlockEntity machine) {
         if (lab != null && lab.cadence != null) lab.cadence.visit(machine);
@@ -546,7 +544,6 @@ public final class ChronosLab {
             return;
         }
         world.resetEmptyTime();
-        if (step == -20 && range != null) range.load(world);
         if (step == -20 && pulses != null) pulses.load(world);
         if (step == -5 && pulses != null) pulses.install(world);
         if (step == -20 && flow != null) flow.load(world);
@@ -604,7 +601,6 @@ public final class ChronosLab {
                 switchback = new WorkshopSwitchback(modes[phase], ticks, warmup);
             }
             if (!stock) Chronos.start(server, Chronos.Mode.OFF, 0);
-            if (step == 0 && range != null) range.install(world, phase);
             for (var base : bases) reset(world, base);
             if (workshop != null && (step == 0 || !Boolean.getBoolean("lab.settled"))) {
                 workshop.clear(phase);
@@ -620,8 +616,6 @@ public final class ChronosLab {
                 MachineReplay.campfires(world, bases.get(0).pos.above(22), states);
             if (step == warmup && ChronosWorkshop.DISPATCH && Boolean.getBoolean("lab.idleReplay"))
                 MachineReplay.dispatch(world, bases.get(0).pos.above(23), states);
-            if (step == warmup && Boolean.getBoolean("lab.orderReplay"))
-                new OrderReplay(world, bases.get(0).pos.above(24), states);
             if (step == warmup && Boolean.getBoolean("lab.cadenceReplay")) {
                 cadence = new CadenceReplay();
                 for (var base : bases) cadence.install(world, base.pos.above(28));
@@ -674,7 +668,6 @@ public final class ChronosLab {
         for (var base : bases) exercise(world, base);
         if (workshop != null) workshop.change(world, step - warmup);
         if (cadence != null) cadence.change(world, step - warmup);
-        if (range != null && step >= warmup) range.change(world, step - warmup);
         if (pulses != null && step >= warmup) pulses.start(world);
         if (flow != null) flow.start(world, step);
         for (var village : villages) village.tick(world, step >= warmup ? step - warmup : step);
@@ -710,23 +703,6 @@ public final class ChronosLab {
                 return;
             }
             if (ChronosWorkshop.COMBINED) WorkshopSwitchback.configureMachines(server, "apply");
-            if (ChronosWorkshop.RACK) {
-                if (mode.equals("bound")) mode = "apply";
-                else commands(server, mode + " sleep");
-                if (Boolean.getBoolean("lab.orderReplay")) commands(server, mode + " campfire");
-                commands(server, mode + " dispatch", mode + " shulker", "workers " + workers, "capture " + capture);
-                runtime = Chronos.current(server.overworld(), Chronos.Site.SHULKER);
-                return;
-            }
-            if (site.equals("idle")) {
-                if (mode.equals("bound")) mode = "apply";
-                else if (Boolean.getBoolean("lab.park") && !mode.equals("inline")) commands(server, mode + " sleep");
-                if (ChronosWorkshop.DISPATCH && !mode.equals("inline")) commands(server, mode + " dispatch");
-                if (mode.equals("inline")) mode = "apply";
-                commands(server, mode + " campfire", mode + " standby", "workers " + workers, "capture " + capture);
-                runtime = Chronos.current(server.overworld(), Chronos.Site.CAMPFIRE);
-                return;
-            }
             if (site.equals("workshop")) {
                 if (mode.equals("slots") && BarrelScan.ENABLED) {
                     workshop.barrels.select(true);
@@ -828,7 +804,6 @@ public final class ChronosLab {
             if (workshop != null) workshop.observe(step - warmup);
             if (boxMenu != null) boxMenu.observe(server.overworld(), server.getPlayerList().getPlayers().get(0), step - warmup);
             if (cadence != null) cadence.observe(server.overworld(), step - warmup);
-            if (range != null) range.observe(server.overworld(), step - warmup);
             if (pulses != null) pulses.finish(server.overworld(), step - warmup);
             if (heldMap != null) heldMap.observe(step - warmup);
             if (switchback != null) switchback.verify(server.overworld(), step - warmup);
@@ -846,7 +821,6 @@ public final class ChronosLab {
             flow.samples.clear();
         }
         if (boxMenu != null) Files.writeString(Path.of(prefix + "-box.json"), new Gson().toJson(boxMenu.samples));
-        if (range != null) Files.writeString(Path.of(prefix + "-range.json"), new Gson().toJson(range.samples));
         if (pulses != null) {
             Files.writeString(Path.of(prefix + "-pulses.json"), new Gson().toJson(pulses.samples));
             pulses.samples.clear();

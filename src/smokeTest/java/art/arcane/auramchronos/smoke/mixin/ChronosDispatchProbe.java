@@ -1,8 +1,6 @@
 package art.arcane.auramchronos.smoke.mixin;
 
 import art.arcane.auramchronos.smoke.ChronosWorkshop;
-import art.arcane.auramchronos.smoke.ChronosLab;
-import art.arcane.auramchronos.smoke.RangeReplay;
 import net.minecraft.world.level.block.entity.TickingBlockEntity;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -20,7 +18,6 @@ abstract class ChronosDispatchProbe implements ChronosWorkshop.WrapperProbe {
 
     @Inject(method = "tick", at = @At("HEAD"))
     private void chronosSmoke$visit(CallbackInfo info) {
-        if (RangeReplay.PROBE && ChronosLab.range() != null) ChronosLab.range().dispatch(this);
         if (ChronosWorkshop.DISPATCH && ticker instanceof ChronosWorkshop.BoundProbe probe)
             ChronosWorkshop.dispatch(probe.chronosSmoke$machine(), false);
     }

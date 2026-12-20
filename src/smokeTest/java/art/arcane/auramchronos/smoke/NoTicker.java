@@ -24,7 +24,7 @@ public final class NoTicker implements Machines.Fields<DecoratedPotBlockEntity, 
     private static int remaining, calls;
 
     @SubscribeEvent public static void register(RegisterMachines event) {
-        if (!Boolean.getBoolean("lab.engine")) return;
+        if (!Boolean.getBoolean("lab.engine") && System.getProperty("lab.verifyEngine") == null) return;
         event.machines().register(SCHEMA, Machines.block("minecraft:decorated_pot"), Machines.Source.AUTHORED,
                 new Family<>("fixture", Integer.class, Integer.class, TRAITS, value -> Math.max(0, value - 1)), new NoTicker());
     }
@@ -37,6 +37,10 @@ public final class NoTicker implements Machines.Fields<DecoratedPotBlockEntity, 
         calls++;
         remaining = action;
         return action == 0 ? Interval.Rest.UNTIL_INPUT : Interval.after(action, steps -> remaining -= steps);
+    }
+
+    static void verifyInline() {
+        if (calls != 1 || remaining != 99) throw new AssertionError("Authored inline restart: " + calls + "/" + remaining);
     }
 
     static void before(ServerLevel world, int turn, boolean enabled) {

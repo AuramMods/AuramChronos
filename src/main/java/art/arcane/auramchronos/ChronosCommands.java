@@ -82,14 +82,6 @@ public final class ChronosCommands {
                 if (site == Site.ROUTES && mode != Mode.OFF && mode != Mode.SHADOW) continue;
                 var selection = literal(site.name().toLowerCase(Locale.ROOT))
                         .executes(context -> change(context.getSource(), site, mode, null, null));
-                if (site == Site.SLEEP && (mode == Mode.APPLY || mode == Mode.OFF)) {
-                    for (Site family : SLEEPERS) {
-                        selection.then(literal(family.name().toLowerCase(Locale.ROOT)).executes(context -> {
-                            configure(context.getSource().getServer(), site, mode, null, null, family);
-                            return status(context.getSource());
-                        }));
-                    }
-                }
                 command.then(selection);
             }
             root.then(command);

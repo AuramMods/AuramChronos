@@ -48,6 +48,14 @@ public final class MachineEngine extends EventOrder<TickingBlockEntity> {
     private final Map<Long, Set<Interval.Handle>> blocks = new HashMap<>();
     private final Map<Operations.Key, Long> hosted = new HashMap<>();
 
+    public interface Order {
+        List<TickingBlockEntity> auramchronos$order();
+    }
+
+    public interface Binding {
+        BlockEntity auramchronos$subject();
+    }
+
     public interface Access {
         Interval.Handle auramchronos$interval();
         void auramchronos$interval(Interval.Handle handle);
@@ -158,7 +166,7 @@ public final class MachineEngine extends EventOrder<TickingBlockEntity> {
     }
 
     public static <Live extends BlockEntity> BlockEntityTicker<Live> bind(Level level, Live entity, BlockEntityTicker<Live> original) {
-        if (!INSTALLED || !(level instanceof ServerLevel serverLevel)) return original;
+        if (!(level instanceof ServerLevel serverLevel) || !INSTALLED && original != null) return original;
         var trace = trace(level);
         if (original != null && !(original instanceof Adapter<?>)) {
             if (trace != null) trace.bound(entity, BuiltInRegistries.BLOCK.getKey(entity.getBlockState().getBlock()).toString(), "host ticker");
@@ -194,7 +202,7 @@ public final class MachineEngine extends EventOrder<TickingBlockEntity> {
     }
 
     private static MachineEngine engine(Level level) {
-        return INSTALLED && level instanceof MachineDispatch.Order owner
+        return INSTALLED && level instanceof Order owner
                 && owner.auramchronos$order() instanceof MachineEngine engine ? engine : null;
     }
 
@@ -270,7 +278,7 @@ public final class MachineEngine extends EventOrder<TickingBlockEntity> {
                               int from, int through) {
         var runtime = Chronos.current(world, Chronos.Site.PRODUCTION);
         if (runtime == null || runtime.mode(Chronos.Site.PRODUCTION) != Chronos.Mode.APPLY
-                || !runtime.production.parallel() || !(entry instanceof MachineDispatch.Grouped slot)) return null;
+                || !runtime.production.parallel() || !(entry instanceof Binding slot)) return null;
         var target = slot.auramchronos$subject();
         if (!(target instanceof Access owner) || owner.auramchronos$interval() != handle) return null;
         long lifetime = owner.auramchronos$lifetime();
@@ -308,7 +316,7 @@ public final class MachineEngine extends EventOrder<TickingBlockEntity> {
     }
 
     private boolean transition(Machines.Port<?, ?, ?> port, BlockEntity entity, BlockPos pos, BlockState state) {
-        if (!session.allows(port) || !(current() instanceof MachineDispatch.Grouped wrapper)
+        if (!session.allows(port) || !(current() instanceof Binding wrapper)
                 || wrapper.auramchronos$subject() != entity || entity.getLevel() != world || entity.isRemoved()
                 || world.getWorldBorder().getStatus() != BorderStatus.STATIONARY || sable && Plots.contains(world, pos)) return false;
         var machine = (Access) entity;
