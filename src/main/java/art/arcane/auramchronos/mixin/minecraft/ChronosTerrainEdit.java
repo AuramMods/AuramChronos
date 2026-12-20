@@ -1,6 +1,7 @@
 package art.arcane.auramchronos.mixin.minecraft;
 
 import art.arcane.auramchronos.Chronos;
+import art.arcane.auramchronos.MachineEngine;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
@@ -18,6 +19,7 @@ abstract class ChronosTerrainEdit {
     @Inject(method = "setBlockState", at = @At("RETURN"))
     private void auramchronos$edited(BlockPos pos, BlockState state, boolean moving, CallbackInfoReturnable<BlockState> callback) {
         if (callback.getReturnValue() == null) return;
+        if (MachineEngine.INSTALLED) MachineEngine.edited(getLevel(), pos);
         var runtime = Chronos.current(getLevel(), Chronos.Site.GROUND);
         if (runtime != null) runtime.terrainEdit(getLevel(), pos);
     }

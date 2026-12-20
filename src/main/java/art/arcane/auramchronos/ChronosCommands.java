@@ -30,6 +30,12 @@ public final class ChronosCommands {
         var root = literal("chronos").requires(source -> source.hasPermission(2))
                 .executes(context -> status(context.getSource()))
                 .then(literal("status").executes(context -> status(context.getSource())))
+                .then(literal("engine").then(argument("enabled", BoolArgumentType.bool()).executes(context -> {
+                    if (!MachineEngine.INSTALLED) return reply(context.getSource(), "Start with -Dauramchronos.engine=true");
+                    boolean enabled = BoolArgumentType.getBool(context, "enabled");
+                    context.getSource().getServer().getAllLevels().forEach(level -> MachineEngine.enable(level, enabled));
+                    return status(context.getSource());
+                })))
                 .then(literal("ground-burst").then(argument("enabled", BoolArgumentType.bool()).executes(context -> {
                     burst(context.getSource().getServer(), BoolArgumentType.getBool(context, "enabled"));
                     return status(context.getSource());
@@ -71,6 +77,8 @@ public final class ChronosCommands {
     }
 
     private static int change(CommandSourceStack source, Site site, Mode mode, UnaryOperator<PredictionLane.Limits> adjust, Integer capture) {
+        if (site == null && mode == Mode.OFF && MachineEngine.INSTALLED)
+            source.getServer().getAllLevels().forEach(level -> MachineEngine.enable(level, false));
         if (mode == null && owner(source.getServer()) == null) return reply(source, "Chronos is off. Select observe, shadow or apply first.");
         configure(source.getServer(), site, mode, adjust, capture);
         return status(source);
@@ -78,8 +86,8 @@ public final class ChronosCommands {
 
     private static int status(CommandSourceStack source) {
         var runtime = owner(source.getServer());
-        return reply(source, (runtime == null ? "Chronos off. /chronos observe | shadow | apply [site]" : runtime.status())
-                + "\n" + exportStatus);
+        return reply(source, (runtime == null ? "Site experiments off. /chronos observe | shadow | apply [site]" : runtime.status())
+                + (MachineEngine.INSTALLED ? "\nEvents: " + MachineEngine.status(source.getLevel()) : "") + "\n" + exportStatus);
     }
 
     private static int inspect(CommandSourceStack source, int chunkX, int chunkZ) {

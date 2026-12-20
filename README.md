@@ -19,6 +19,20 @@ sites. Workers compute from immutable inputs. The server thread validates each
 ready answer at the native call site and runs the synchronous path on a miss.
 No worker ticks a world or commits an inventory change.
 
+## Event engine (source builds, disposable worlds)
+
+Start Forge with `-Dauramchronos.engine=true`. `/chronos engine false` settles
+the current state and returns control to ordinary tickers. `/chronos engine true`
+enrolls machines on their next authorized visit. `/chronos status` reports
+the current dimension's event counts separately from older site experiments.
+`scheduled` includes input subscriptions; `advancingChunks` only includes
+chunks with running intervals. Removing the flag restores the original list.
+
+Run the pack's `scripts/chronos.py` with the two matching jars, `--run`,
+`--jvm=-Dauramchronos.engine=true --jvm=-Dlab.engine=true` for a paired
+off/on replay. `--minimal` isolates Forge from the pack. See [engine progress](ENGINE.md)
+for what this actually exercises. This does not enable the engine in the pack.
+
 In source builds, `/chronos apply ground` scans only the neighbors it needs
 on the server thread, even with workers available to other sites. The 1.0.0
 release instead switches to whole terrain tables when you enable workers.

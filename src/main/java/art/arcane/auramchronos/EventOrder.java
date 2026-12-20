@@ -1,0 +1,226 @@
+package art.arcane.auramchronos;
+
+import art.arcane.auramchronos.api.Interval;
+
+import java.util.AbstractList;
+import java.util.ArrayList;
+import java.util.ConcurrentModificationException;
+import java.util.HashMap;
+import java.util.IdentityHashMap;
+import java.util.Iterator;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.NoSuchElementException;
+import java.util.TreeMap;
+import java.util.function.LongPredicate;
+
+class EventOrder<Entry> extends AbstractList<Entry> {
+    private record Slot<Entry>(long order, Entry value) {}
+    private final List<Slot<Entry>> all = new ArrayList<>();
+    private final TreeMap<Long, Slot<Entry>> ready = new TreeMap<>();
+    private final Map<Slot<Entry>, Ticket> scheduled = new IdentityHashMap<>();
+    private final Map<Long, Clock> running = new HashMap<>();
+    private long serial, pass, cursor = Long.MAX_VALUE, elapsed, transitions, visits, clockChecks;
+    private Slot<Entry> current;
+
+    private final class Clock {
+        private long time, authorizedPass;
+        private final TreeMap<Long, LinkedHashSet<Ticket>> events = new TreeMap<>();
+    }
+
+    private final class Ticket implements Interval.Handle {
+        private final Slot<Entry> slot;
+        private final long chunk;
+        private final Clock clock;
+        private final long due;
+        private long applied;
+        private Interval.Running model;
+        private List<Runnable> cleanup;
+        private boolean pending = true;
+
+        Ticket(long chunk, Interval interval) {
+            this.slot = current;
+            this.chunk = chunk;
+            if (interval instanceof Interval.Running run) {
+                model = run;
+                clock = running.computeIfAbsent(chunk, ignored -> new Clock());
+                applied = clock.time;
+                due = applied + run.deadline();
+                clock.events.computeIfAbsent(due, ignored -> new LinkedHashSet<>()).add(this);
+            } else {
+                clock = null;
+                due = 0;
+            }
+        }
+
+        @Override public boolean pending() { return pending; }
+
+        @Override public void onRelease(Runnable action) {
+            if (!pending) {
+                action.run();
+                return;
+            }
+            if (cleanup == null) cleanup = new ArrayList<>();
+            cleanup.add(action);
+        }
+
+        @Override public void observe() {
+            if (!pending || clock == null) return;
+            long visible = clock.time;
+            if (clock.authorizedPass == pass && cursor < slot.order()) visible--;
+            long through = Math.min(visible, due - 1);
+            if (through <= applied) return;
+            int turns = Math.toIntExact(through - applied);
+            applied = through;
+            elapsed += turns;
+            model.advance().accept(turns);
+        }
+
+        @Override public void invalidate() {
+            if (!pending) return;
+            observe();
+            if (!pending) return;
+            if (clock != null) {
+                var bucket = clock.events.get(due);
+                bucket.remove(this);
+                if (bucket.isEmpty()) clock.events.remove(due);
+                if (clock.events.isEmpty()) running.remove(chunk);
+            }
+            release();
+        }
+
+        void release() {
+            pending = false;
+            model = null;
+            scheduled.remove(slot);
+            ready.put(slot.order(), slot);
+            if (cleanup != null) {
+                cleanup.forEach(Runnable::run);
+                cleanup = null;
+            }
+        }
+    }
+
+    @Override public Entry get(int index) { return all.get(index).value(); }
+    @Override public int size() { return all.size(); }
+
+    @Override public void add(int index, Entry entry) {
+        if (index != size()) {
+            rebuild(index, entry);
+            return;
+        }
+        var slot = new Slot<>(++serial, entry);
+        all.add(slot);
+        ready.put(serial, slot);
+        modCount++;
+    }
+
+    @Override public Entry set(int index, Entry entry) {
+        var previous = all.get(index);
+        resume(previous);
+        var replacement = new Slot<>(previous.order(), entry);
+        all.set(index, replacement);
+        ready.put(replacement.order(), replacement);
+        return previous.value();
+    }
+
+    private void rebuild(int index, Entry entry) {
+        var tail = new ArrayList<>(subList(index, size()));
+        while (size() > index) remove(size() - 1);
+        add(entry);
+        addAll(tail);
+    }
+
+    @Override public Entry remove(int index) {
+        var slot = all.remove(index);
+        resume(slot);
+        ready.remove(slot.order());
+        modCount++;
+        return slot.value();
+    }
+
+    private void resume(Slot<Entry> slot) {
+        var ticket = scheduled.get(slot);
+        if (ticket != null) ticket.invalidate();
+    }
+
+    void reset() {
+        for (var ticket : List.copyOf(scheduled.values())) ticket.invalidate();
+    }
+
+    Entry current() { return current == null ? null : current.value(); }
+
+    Interval.Handle schedule(long chunk, Interval interval) {
+        if (current == null || ready.get(current.order()) != current) throw new IllegalStateException("No live slot");
+        if (interval == Interval.Rest.NEXT_TURN) return null;
+        var ticket = new Ticket(chunk, interval);
+        ready.remove(current.order());
+        scheduled.put(current, ticket);
+        return ticket;
+    }
+
+    private void advance(LongPredicate eligible) {
+        var clocks = running.entrySet().iterator();
+        while (clocks.hasNext()) {
+            var group = clocks.next();
+            clockChecks++;
+            if (!eligible.test(group.getKey())) continue;
+            var clock = group.getValue();
+            clock.authorizedPass = pass;
+            var due = clock.events.remove(++clock.time);
+            if (due == null) continue;
+            for (var ticket : due) {
+                ticket.observe();
+                ticket.release();
+                transitions++;
+            }
+            if (clock.events.isEmpty()) clocks.remove();
+        }
+    }
+
+    Iterator<Entry> dispatch(LongPredicate eligible) {
+        pass++;
+        cursor = 0;
+        current = null;
+        advance(eligible);
+        return new Iterator<>() {
+            private int expected = modCount;
+            private Slot<Entry> next;
+
+            @Override public boolean hasNext() {
+                if (expected != modCount) throw new ConcurrentModificationException();
+                var candidate = ready.higherEntry(cursor);
+                next = candidate == null ? null : candidate.getValue();
+                if (next == null) {
+                    cursor = Long.MAX_VALUE;
+                    current = null;
+                }
+                return next != null;
+            }
+
+            @Override public Entry next() {
+                if (next == null && !hasNext()) throw new NoSuchElementException();
+                current = next;
+                next = null;
+                cursor = current.order();
+                visits++;
+                return current.value();
+            }
+
+            @Override public void remove() {
+                if (current == null) throw new IllegalStateException();
+                if (expected != modCount) throw new ConcurrentModificationException();
+                int index = java.util.Collections.binarySearch(all, current, java.util.Comparator.comparingLong(Slot::order));
+                EventOrder.this.remove(index);
+                current = null;
+                expected = modCount;
+            }
+        };
+    }
+
+    Map<String, Long> counts() {
+        return Map.of("passes", pass, "visits", visits, "transitions", transitions, "elapsed", elapsed,
+                "scheduled", (long) scheduled.size(), "advancingChunks", (long) running.size(), "clockChecks", clockChecks);
+    }
+}

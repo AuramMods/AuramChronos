@@ -3,6 +3,28 @@ package art.arcane.auramchronos.mixin.minecraft;
 import art.arcane.auramchronos.Chronos;
 import art.arcane.auramchronos.IdleTickers;
 import art.arcane.auramchronos.MachineReads;
+import art.arcane.auramchronos.MachineEngine;
+import art.arcane.auramchronos.api.Interval;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.tags.TagKey;
+import net.minecraft.world.inventory.ContainerData;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.BrewingStandBlock;
+import net.minecraft.world.level.block.state.BlockState;
+import org.spongepowered.asm.mixin.Final;
+import org.spongepowered.asm.mixin.Mutable;
+import org.spongepowered.asm.mixin.Unique;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
+import java.util.Arrays;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import net.minecraft.core.NonNullList;
@@ -13,11 +35,89 @@ import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 
 @Mixin(BrewingStandBlockEntity.class)
-abstract class ChronosBottles implements MachineReads.Bottles, IdleTickers.Stand {
+abstract class ChronosBottles implements MachineReads.Bottles, IdleTickers.Stand, MachineEngine.Machine {
     @Shadow private NonNullList<ItemStack> items;
     @Shadow private boolean[] lastPotionCount;
     @Shadow private int brewTime;
     @Shadow private int fuel;
+    @Shadow private Item ingredient;
+    @Shadow @Final @Mutable protected ContainerData dataAccess;
+    @Shadow private static boolean isBrewable(NonNullList<ItemStack> inventory) { throw new AssertionError(); }
+    @Shadow private boolean[] getPotionBits() { throw new AssertionError(); }
+    @Unique private static final TagKey<Block> auramchronos$heat = TagKey.create(Registries.BLOCK,
+            new ResourceLocation("extraalchemy", "heat_source"));
+    @Unique private static final TagKey<Block> auramchronos$conductor = TagKey.create(Registries.BLOCK,
+            new ResourceLocation("extraalchemy", "heat_conductor"));
+
+    @Inject(method = "<init>", at = @At("RETURN"))
+    private void auramchronos$menu(CallbackInfo info) {
+        if (MachineEngine.INSTALLED) dataAccess = MachineEngine.data(this, dataAccess);
+    }
+
+    @Inject(method = {"load", "setItem", "clearContent"}, at = @At("HEAD"))
+    private void auramchronos$write(CallbackInfo info) { MachineEngine.change(this); }
+
+    @Inject(method = {"removeItem", "removeItemNoUpdate"}, at = @At("HEAD"))
+    private void auramchronos$take(CallbackInfoReturnable<ItemStack> info) { MachineEngine.change(this); }
+
+    @Inject(method = "saveAdditional", at = @At("HEAD"))
+    private void auramchronos$save(CallbackInfo info) { MachineEngine.observe(this); }
+
+    @Inject(method = "serverTick", at = @At("HEAD"))
+    private static void auramchronos$extra(Level world, BlockPos pos, BlockState state,
+                                          BrewingStandBlockEntity stand, CallbackInfo info) {
+        MachineEngine.change(stand);
+    }
+
+    @Override public void auramchronos$subscribe(Interval.Handle handle) {
+        var stand = (BrewingStandBlockEntity) (Object) this;
+        for (var stack : items) MachineEngine.watch(stack, handle);
+        MachineEngine.watch(stand.getLevel(), stand.getBlockPos().below(), handle);
+        MachineEngine.watch(stand.getLevel(), stand.getBlockPos().below(2), handle);
+    }
+
+    @Override public Interval auramchronos$transition(ServerLevel world, BlockPos pos, BlockState state) {
+        if (((Object) this).getClass() != BrewingStandBlockEntity.class || !state.is(Blocks.BREWING_STAND)
+                || items.size() != 5 || brewTime == 1) return null;
+        var below = world.getBlockState(pos.below());
+        if (below.is(auramchronos$heat) || below.is(auramchronos$conductor)
+                && world.getBlockState(pos.below(2)).is(auramchronos$heat)) return null;
+        var powder = items.get(4);
+        if (!powder.isEmpty() && !powder.is(Items.BLAZE_POWDER)) return null;
+        var stand = (BrewingStandBlockEntity) (Object) this;
+        if (fuel <= 0 && powder.is(Items.BLAZE_POWDER)) {
+            fuel = 20;
+            powder.shrink(1);
+            stand.setChanged();
+        }
+        boolean possible = isBrewable(items);
+        var reagent = items.get(3);
+        if (brewTime > 0) {
+            if (possible && reagent.is(ingredient)) brewTime--;
+            else {
+                brewTime = 0;
+                stand.setChanged();
+            }
+        } else if (possible && fuel > 0) {
+            fuel--;
+            brewTime = 400;
+            ingredient = reagent.getItem();
+            stand.setChanged();
+        }
+        var bottles = getPotionBits();
+        if (!Arrays.equals(bottles, lastPotionCount)) {
+            lastPotionCount = bottles;
+            var updated = state;
+            for (int slot = 0; slot < bottles.length; slot++)
+                updated = updated.setValue(BrewingStandBlock.HAS_BOTTLE[slot], bottles[slot]);
+            world.setBlock(pos, updated, 2);
+            if (updated != state) return Interval.Rest.NEXT_TURN;
+        }
+        if (fuel <= 0 && !items.get(4).isEmpty() || brewTime == 0 && possible && fuel > 0)
+            return Interval.Rest.NEXT_TURN;
+        if (brewTime > 0) return Interval.after(brewTime, steps -> brewTime -= steps);
+        return Interval.Rest.UNTIL_INPUT;
+    }
 
     @Override public IdleTickers.State auramchronos$standState() {
         if (items.size() != 5) return IdleTickers.State.UNSUPPORTED;

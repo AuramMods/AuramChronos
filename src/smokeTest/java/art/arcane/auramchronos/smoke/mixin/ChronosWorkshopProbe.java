@@ -29,6 +29,7 @@ abstract class ChronosWorkshopProbe implements ChronosWorkshop.BoundProbe {
 
     @Inject(method = "tick", at = @At("HEAD"))
     private void chronosSmoke$predict(CallbackInfo info) {
+        art.arcane.auramchronos.smoke.EngineReplay.visit(blockEntity, false);
         if (ChronosWorkshop.DISPATCH) ChronosWorkshop.dispatch(blockEntity, true);
         if (!CampfireWindow.ENABLED || !(blockEntity instanceof CampfireBlockEntity fire)
                 || !(fire.getLevel() instanceof ServerLevel world)) return;

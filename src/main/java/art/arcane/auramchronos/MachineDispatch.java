@@ -28,9 +28,9 @@ import java.util.List;
 import static art.arcane.auramchronos.Chronos.*;
 
 public final class MachineDispatch {
-    public static final boolean ENABLED = Boolean.getBoolean("auramchronos.dispatch");
+    public static final boolean ENABLED = !MachineEngine.INSTALLED && Boolean.getBoolean("auramchronos.dispatch");
     public static final boolean SLEEP = ENABLED && Boolean.getBoolean("auramchronos.sleep");
-    public static final boolean RANGE = Boolean.getBoolean("auramchronos.range");
+    public static final boolean RANGE = !MachineEngine.INSTALLED && Boolean.getBoolean("auramchronos.range");
     public static final boolean RUNS = RANGE && Boolean.getBoolean("auramchronos.runs");
 
     public interface Order {
@@ -38,6 +38,7 @@ public final class MachineDispatch {
     }
 
     public interface Grouped {
+        BlockEntity auramchronos$subject();
         LevelChunk auramchronos$group(Level world);
         TickOrder.Member auramchronos$member();
     }
@@ -49,6 +50,11 @@ public final class MachineDispatch {
 
     public interface Sleeper {
         TickOrder.Wake auramchronos$ticket();
+    }
+
+    public static TickOrder.Wake sleeper(boolean clocked) {
+        if (!SLEEP) return null;
+        return clocked ? TickOrder.Wake.onClock() : new TickOrder.Wake();
     }
 
     public record Detector(BlockEntityTicker<DaylightDetectorBlockEntity> original)

@@ -50,6 +50,8 @@ import java.util.concurrent.CompletableFuture;
 public final class ChronosLab {
     private static final TicketType<Integer> BASE = TicketType.create("chronos_lab", Integer::compareTo);
     private static ChronosLab lab;
+    private static EngineReplay engine;
+    public static EngineReplay engine() { return engine; }
     static ChronosWorkshop workshop() { return lab == null ? null : lab.workshop; }
     static boolean sleepWindow() {
         return lab != null && lab.step >= lab.warmup && lab.phase < lab.modes.length && !lab.modes[lab.phase].equals("off");
@@ -199,7 +201,9 @@ public final class ChronosLab {
         var mods = net.minecraftforge.fml.ModList.get().getMods();
         var artifacts = new java.util.LinkedHashMap<String, Object>();
         artifacts.put("loaded", mods.size());
-        for (String id : List.of("auram", "auramchronos", "auramchronos_smoke")) {
+        var expectedMods = Boolean.getBoolean("lab.standalone") ? List.of("auramchronos", "auramchronos_smoke")
+                : List.of("auram", "auramchronos", "auramchronos_smoke");
+        for (String id : expectedMods) {
             var matches = mods.stream().filter(mod -> mod.getModId().equals(id)).toList();
             if (matches.size() != 1) throw new AssertionError(id + " loaded " + matches.size() + " times");
             var info = matches.get(0);
@@ -216,6 +220,10 @@ public final class ChronosLab {
             }
         }
         Files.writeString(Path.of("chronos-loaded.json"), new Gson().toJson(artifacts));
+        if (Boolean.getBoolean("lab.engine")) {
+            engine = new EngineReplay(event.getServer().overworld());
+            return;
+        }
         lab = new ChronosLab();
         ServerLevel world = event.getServer().overworld();
         if (!event.getServer().isDedicatedServer() && Files.exists(Path.of("chronos-reopen.txt"))) {
@@ -503,6 +511,7 @@ public final class ChronosLab {
 
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void before(TickEvent.ServerTickEvent event) throws IOException {
+        if (engine != null && event.phase == TickEvent.Phase.START) engine.before(event.getServer().overworld());
         if (lab != null && event.phase == TickEvent.Phase.START) lab.begin(event.getServer());
     }
 
@@ -764,6 +773,7 @@ public final class ChronosLab {
 
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void after(TickEvent.ServerTickEvent event) throws IOException {
+        if (engine != null && event.phase == TickEvent.Phase.END) engine.after(event.getServer().overworld());
         if (lab != null && event.phase == TickEvent.Phase.END) lab.finish(event.getServer());
     }
 

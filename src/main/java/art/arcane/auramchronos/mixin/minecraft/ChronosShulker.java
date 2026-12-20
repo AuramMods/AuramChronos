@@ -16,7 +16,7 @@ abstract class ChronosShulker implements IdleTickers.Lid, MachineDispatch.Sleepe
     @Shadow private ShulkerBoxBlockEntity.AnimationStatus animationStatus;
     @Shadow private float progressOld;
     @Shadow private float progress;
-    @Unique private final TickOrder.Wake auramchronos$lid = MachineDispatch.SLEEP ? new TickOrder.Wake() : null;
+    @Unique private final TickOrder.Wake auramchronos$lid = MachineDispatch.sleeper(false);
 
     @Override public IdleTickers.State auramchronos$lidState() {
         return IdleTickers.lid(animationStatus, progressOld, progress);

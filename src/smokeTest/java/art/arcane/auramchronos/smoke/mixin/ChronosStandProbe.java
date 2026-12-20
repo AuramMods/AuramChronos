@@ -15,5 +15,6 @@ abstract class ChronosStandProbe {
     @Inject(method = "serverTick", at = @At("HEAD"))
     private static void chronosSmoke$entered(Level world, BlockPos pos, BlockState state, BrewingStandBlockEntity stand, CallbackInfo info) {
         ChronosWorkshop.entered(stand);
+        art.arcane.auramchronos.smoke.EngineReplay.visit(stand, true);
     }
 }

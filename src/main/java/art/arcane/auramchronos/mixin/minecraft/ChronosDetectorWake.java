@@ -8,7 +8,7 @@ import org.spongepowered.asm.mixin.Unique;
 
 @Mixin(DaylightDetectorBlockEntity.class)
 abstract class ChronosDetectorWake implements MachineDispatch.Sleeper {
-    @Unique private final TickOrder.Wake auramchronos$clock = MachineDispatch.SLEEP ? TickOrder.Wake.onClock() : null;
+    @Unique private final TickOrder.Wake auramchronos$clock = MachineDispatch.sleeper(true);
 
     @Override public TickOrder.Wake auramchronos$ticket() { return auramchronos$clock; }
 }

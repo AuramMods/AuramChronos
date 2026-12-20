@@ -1,6 +1,9 @@
 package art.arcane.auramchronos.mixin.minecraft;
 
 import art.arcane.auramchronos.MachineDispatch;
+import art.arcane.auramchronos.MachineEngine;
+import art.arcane.auramchronos.api.Interval;
+import org.spongepowered.asm.mixin.Unique;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
@@ -8,14 +11,21 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(BlockEntity.class)
-abstract class ChronosWake {
-    @Inject(method = {"setLevel", "setBlockState", "setRemoved", "clearRemoved"}, at = @At("HEAD"))
+abstract class ChronosWake implements MachineEngine.Access {
+    @Unique private Interval.Handle auramchronos$handle;
+
+    @Override public Interval.Handle auramchronos$interval() { return auramchronos$handle; }
+    @Override public void auramchronos$interval(Interval.Handle handle) { auramchronos$handle = handle; }
+
+    @Inject(method = {"setLevel", "setBlockState", "setRemoved", "clearRemoved", "setChanged()V"}, at = @At("HEAD"))
     private void auramchronos$changed(CallbackInfo info) {
+        if (MachineEngine.INSTALLED) MachineEngine.change(this);
         if (MachineDispatch.SLEEP || MachineDispatch.RUNS) MachineDispatch.wake(this);
     }
 
     @Inject(method = "onChunkUnloaded", at = @At("HEAD"), remap = false)
     private void auramchronos$unload(CallbackInfo info) {
+        if (MachineEngine.INSTALLED) MachineEngine.change(this);
         if (MachineDispatch.SLEEP || MachineDispatch.RUNS) MachineDispatch.wake(this);
     }
 }
