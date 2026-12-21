@@ -36,6 +36,9 @@ public final class EngineReplay {
     private final EngineSkullReplay skulls = new EngineSkullReplay();
     private final EngineWitness witness = new EngineWitness();
     private final EngineTransferReplay transfers = new EngineTransferReplay();
+    private final EngineGatewayReplay gateway = new EngineGatewayReplay();
+    private final EngineConduitReplay conduit = new EngineConduitReplay();
+    private final EngineHiveReplay hives = new EngineHiveReplay();
     private final EngineEventReplay events = new EngineEventReplay();
     private final EngineThermalReplay thermal = net.minecraftforge.fml.ModList.get().isLoaded("thermal_expansion") ? new EngineThermalReplay() : null;
     private final EngineKitchenReplay kitchen = net.minecraftforge.fml.ModList.get().isLoaded("farmersdelight") ? new EngineKitchenReplay() : null;
@@ -68,6 +71,10 @@ public final class EngineReplay {
     public static void bellSearch(BlockPos pos) {
         var trial = ChronosLab.engine();
         if (trial != null) trial.transients.search(pos, trial.witness);
+    }
+
+    public void areaQuery(ServerLevel world, net.minecraft.world.phys.AABB bounds) {
+        if (started) gateway.query(world, bounds);
     }
 
     public static void effect(BlockEntity machine, String name) {
@@ -163,6 +170,9 @@ public final class EngineReplay {
         piston.before(world, turn, witness);
         skulls.before(world, turn, witness);
         transfers.before(world, turn, witness);
+        gateway.before(world, turn, witness);
+        conduit.before(world, turn, witness);
+        hives.before(world, turn, witness);
         events.before(world, turn, enabled);
         if (thermal != null) thermal.before(world, turn);
         if (kitchen != null) kitchen.before(world, turn);
@@ -202,6 +212,9 @@ public final class EngineReplay {
         piston.after(world, turn, enabled);
         skulls.after(world, turn);
         transfers.after(world, turn, enabled);
+        gateway.after(turn, enabled);
+        conduit.after(turn, enabled);
+        hives.after(world, turn, enabled);
         events.after(world, turn, enabled);
         if (thermal != null) thermal.after(turn, enabled);
         if (kitchen != null) kitchen.after(turn, enabled);
@@ -223,7 +236,8 @@ public final class EngineReplay {
         if (PotionUtils.getPotion(stand.getItem(0)) != Potions.AWKWARD) throw new AssertionError("Missing brew: " + stand.saveWithoutMetadata());
         String result = "engine=" + enabled + " bound=" + bound + " body=" + nativeCalls + " idle=" + idleVisits
                 + " heatVisits=" + heatVisits + " brewCanceled=" + cancellations
-                + lids.counts() + cooking.counts() + transfers.counts() + playback.counts() + transients.counts()
+                + lids.counts() + cooking.counts() + transfers.counts() + gateway.counts() + conduit.counts()
+                + hives.counts() + playback.counts() + transients.counts()
                 + (thermal == null ? "" : thermal.counts()) + (kitchen == null ? "" : kitchen.counts())
                 + (alias == null ? "" : alias.counts())
                 + (grid == null ? "" : grid.counts())

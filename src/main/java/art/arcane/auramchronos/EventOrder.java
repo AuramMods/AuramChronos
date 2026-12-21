@@ -85,8 +85,9 @@ class EventOrder<Entry> extends AbstractList<Entry> {
                 applied = clock.time;
                 due = applied + deadline;
                 clock.events.computeIfAbsent(due, ignored -> new LinkedHashSet<>()).add(this);
-            } else if (interval instanceof Interval.Waiting blocked) {
-                wait = blocked;
+            } else if (interval instanceof Interval.Waiting || interval instanceof Interval.AtTime at && at.ordered() != null) {
+                if (interval instanceof Interval.Waiting blocked) wait = blocked;
+                else effect = ((Interval.AtTime) interval).ordered();
                 clock = running.computeIfAbsent(chunk, ignored -> new Clock());
                 clock.waiting++;
                 applied = clock.time;
@@ -109,7 +110,7 @@ class EventOrder<Entry> extends AbstractList<Entry> {
 
         @Override public void eachTurn(Runnable action) {
             if (!pending) return;
-            if (model == null || effect != null) throw new IllegalStateException("Expected one running service");
+            if (model == null && wait == null || effect != null) throw new IllegalStateException("Expected one running service");
             effect = java.util.Objects.requireNonNull(action);
             ready.put(slot.order(), slot);
         }
@@ -158,7 +159,7 @@ class EventOrder<Entry> extends AbstractList<Entry> {
             observe();
             if (!pending) return;
             if (clock != null) {
-                if (wait != null) clock.waiting--;
+                if (due == Long.MAX_VALUE) clock.waiting--;
                 else {
                     var bucket = clock.events.get(due);
                     bucket.remove(this);

@@ -125,6 +125,9 @@ public final class VanillaMachines {
         Pistons.register(machines);
         Cooking.register(machines);
         Transfers.register(machines);
+        Gateways.register(machines);
+        Conduits.register(machines);
+        Hives.register(machines);
         GameEvents.register(machines);
         machines.register(SCHEMA, block("minecraft:brewing_stand"), ADAPTED, STAND, new Stand());
         machines.register(SCHEMA, block("minecraft:daylight_detector"), ADAPTED, DAYLIGHT, new Detector());

@@ -7,7 +7,9 @@ import java.util.function.LongConsumer;
 public sealed interface Interval {
     enum Rest implements Interval { UNTIL_INPUT, NEXT_TURN }
 
-    record AtTime(long gameTime) implements Interval {}
+    record AtTime(long gameTime, Runnable ordered) implements Interval {
+        public AtTime(long gameTime) { this(gameTime, null); }
+    }
 
     record Earlier(Running eligible, long gameTime) implements Interval {
         public Earlier { Objects.requireNonNull(eligible); }

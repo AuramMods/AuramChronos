@@ -1,6 +1,7 @@
 package art.arcane.auramchronos;
 
 import art.arcane.auramchronos.api.Interval;
+import art.arcane.auramchronos.api.Inputs;
 import art.arcane.auramchronos.api.Evolution;
 import art.arcane.auramchronos.api.PredictionLane;
 import art.arcane.auramchronos.api.Machines;
@@ -47,6 +48,8 @@ public final class MachineEngine extends EventOrder<TickingBlockEntity> {
     private double centerX, centerZ, diameter;
     private final Map<Long, Set<Interval.Handle>> blocks = new HashMap<>();
     private final AreaInputs areas = new AreaInputs();
+    private final Inputs.Changes clearDay = new Inputs.Changes();
+    private long skyChecks;
     private final Map<Operations.Key, Long> hosted = new HashMap<>();
 
     public interface Order {
@@ -215,6 +218,8 @@ public final class MachineEngine extends EventOrder<TickingBlockEntity> {
         counts.put("generation", engine.session().catalog.generation());
         engine.session().network.counts(counts);
         engine.areas.counts(counts);
+        counts.put("sky.checks", engine.skyChecks);
+        counts.put("sky.subscribers", (long) engine.clearDay.size());
         var runtime = Chronos.owner(engine.world.getServer());
         if (runtime != null) {
             counts.put("workers", (long) runtime.workers());
@@ -306,6 +311,7 @@ public final class MachineEngine extends EventOrder<TickingBlockEntity> {
 
     public Iterator<TickingBlockEntity> begin() {
         if (!session().enabled) return iterator();
+        skyChanged();
         var border = world.getWorldBorder();
         if (border.getStatus() != BorderStatus.STATIONARY || centerX != border.getCenterX()
                 || centerZ != border.getCenterZ() || diameter != border.getSize()) {
@@ -430,6 +436,18 @@ public final class MachineEngine extends EventOrder<TickingBlockEntity> {
             listeners.remove(handle);
             if (listeners.isEmpty()) engine.blocks.remove(key);
         });
+    }
+
+    public static void watchClearDay(Level world, Interval.Handle handle) {
+        var engine = engine(world);
+        if (engine == null || !world.isNight() && !world.isRaining()) handle.invalidate();
+        else engine.clearDay.watch(handle);
+    }
+
+    public void skyChanged() {
+        if (clearDay.size() == 0) return;
+        skyChecks++;
+        if (!world.isNight() && !world.isRaining()) clearDay.publish();
     }
 
     public static void edited(Level world, BlockPos pos) {

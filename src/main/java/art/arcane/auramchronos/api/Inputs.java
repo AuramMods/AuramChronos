@@ -7,6 +7,8 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntityTicker;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.chunk.LevelChunkSection;
 import net.minecraft.world.phys.AABB;
 import net.minecraftforge.fluids.FluidStack;
 
@@ -31,6 +33,7 @@ public final class Inputs {
     }
     public static void watch(BlockEntity machine, Interval.Handle handle) { ((MachineEngine.Input) machine).auramchronos$watch(handle); }
     public static void watch(Level world, BlockPos pos, Interval.Handle handle) { MachineEngine.watch(world, pos, handle); }
+    public static void watchClearDay(Level world, Interval.Handle handle) { MachineEngine.watchClearDay(world, handle); }
     public static void watchArea(Level world, AABB bounds, Class<?> kind, Interval.Handle handle) {
         MachineEngine.watchArea(world, bounds, kind, handle);
     }
@@ -43,8 +46,29 @@ public final class Inputs {
         void auramchronos$positionChanged();
     }
 
+    public interface SectionSource { long auramchronos$writes(); }
+
+    public record Section(long lifetime, long writes) {
+        public static Section sample(ServerLevel world, BlockPos center, int radius) {
+            if (radius < 0 || radius > 7 || !inside(center.getX(), radius) || !inside(center.getY(), radius)
+                    || !inside(center.getZ(), radius) || world.isOutsideBuildHeight(center)) return null;
+            var chunk = world.getChunkSource().getChunkNow(center.getX() >> 4, center.getZ() >> 4);
+            if (chunk == null) return null;
+            var section = chunk.getSection(world.getSectionIndex(center.getY()));
+            if (section.getClass() != LevelChunkSection.class) return null;
+            return new Section(((art.arcane.auramchronos.Lifetime) section).auramchronos$chronosLifetime(),
+                    ((SectionSource) section).auramchronos$writes());
+        }
+        private static boolean inside(int coordinate, int radius) {
+            int local = coordinate & 15;
+            return local >= radius && local < 16 - radius;
+        }
+    }
+
     public static final class Changes {
         private final Set<Interval.Handle> subscribers = new LinkedHashSet<>();
+
+        public int size() { return subscribers.size(); }
 
         public void watch(Interval.Handle handle) {
             if (subscribers.add(handle)) handle.onRelease(() -> subscribers.remove(handle));

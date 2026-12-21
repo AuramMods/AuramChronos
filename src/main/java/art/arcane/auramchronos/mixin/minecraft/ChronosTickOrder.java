@@ -28,6 +28,11 @@ abstract class ChronosTickOrder implements MachineEngine.Order {
 
     @Override public List<TickingBlockEntity> auramchronos$order() { return blockEntityTickers; }
 
+    @Inject(method = {"updateSkyBrightness", "setRainLevel"}, at = @At("RETURN"))
+    private void auramchronos$sky(CallbackInfo info) {
+        if (blockEntityTickers instanceof MachineEngine engine) engine.skyChanged();
+    }
+
     @ModifyExpressionValue(method = "tickBlockEntities", at = @At(value = "INVOKE", remap = false,
             target = "Ljava/util/List;iterator()Ljava/util/Iterator;"))
     private Iterator<TickingBlockEntity> auramchronos$pass(Iterator<TickingBlockEntity> original) {

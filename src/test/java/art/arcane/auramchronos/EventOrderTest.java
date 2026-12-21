@@ -10,6 +10,24 @@ import java.util.concurrent.atomic.AtomicInteger;
 import static org.junit.Assert.*;
 
 public class EventOrderTest {
+    @Test public void publicCounterUsesEligibleSlotsBetweenCalendarEvents() {
+        var order = new EventOrder<String>();
+        order.addAll(List.of("counter", "reader"));
+        var calls = new ArrayList<String>();
+        var first = order.dispatch(chunk -> true, 36);
+        first.next();
+        var ticket = order.schedule(4, new Interval.AtTime(40, () -> calls.add("write")));
+        first.forEachRemaining(ignored -> {});
+        for (int time = 37; time <= 40; time++) {
+            boolean active = time != 38;
+            ticket.observe();
+            order.dispatch(chunk -> active, time).forEachRemaining(calls::add);
+        }
+        assertEquals(List.of("write", "reader", "reader", "write", "reader", "counter", "reader"), calls);
+        assertFalse(ticket.pending());
+        assertEquals(0L, order.counts().get("advancingChunks").longValue());
+    }
+
     @Test public void orderedEffectsDoNotRunOnReadFreezeOrAfterInterruption() {
         var order = new EventOrder<String>();
         order.addAll(List.of("before", "stroke", "after"));
