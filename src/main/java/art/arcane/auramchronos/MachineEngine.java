@@ -47,7 +47,10 @@ public final class MachineEngine extends EventOrder<TickingBlockEntity> {
     private Session session;
     private double centerX, centerZ, diameter;
     private final Map<Long, Set<Interval.Handle>> blocks = new HashMap<>();
+    private final Map<Long, Set<Interval.Handle>> columns = new HashMap<>();
+    private long columnSubscriptions, columnWakes;
     private final AreaInputs areas = new AreaInputs();
+    private final PlayerInputs players = new PlayerInputs();
     private final Inputs.Changes clearDay = new Inputs.Changes();
     private long skyChecks;
     private final Map<Operations.Key, Long> hosted = new HashMap<>();
@@ -218,8 +221,12 @@ public final class MachineEngine extends EventOrder<TickingBlockEntity> {
         counts.put("generation", engine.session().catalog.generation());
         engine.session().network.counts(counts);
         engine.areas.counts(counts);
+        engine.players.counts(counts);
         counts.put("sky.checks", engine.skyChecks);
         counts.put("sky.subscribers", (long) engine.clearDay.size());
+        counts.put("columns.live", (long) engine.columns.size());
+        counts.put("columns.subscriptions", engine.columnSubscriptions);
+        counts.put("columns.wakes", engine.columnWakes);
         var runtime = Chronos.owner(engine.world.getServer());
         if (runtime != null) {
             counts.put("workers", (long) runtime.workers());
@@ -430,12 +437,37 @@ public final class MachineEngine extends EventOrder<TickingBlockEntity> {
 
     public static void watch(Level world, BlockPos pos, Interval.Handle handle) {
         var engine = engine(world);
-        long key = pos.asLong();
-        var listeners = engine.blocks.computeIfAbsent(key, ignored -> new HashSet<>());
+        if (engine == null) handle.invalidate();
+        else subscribe(engine.blocks, pos.asLong(), handle);
+    }
+
+    public static void watchColumn(Level world, BlockPos pos, Interval.Handle handle) {
+        var engine = engine(world);
+        if (engine == null) handle.invalidate();
+        else {
+            engine.columnSubscriptions++;
+            subscribe(engine.columns, ChunkPos.asLong(pos.getX(), pos.getZ()), handle);
+        }
+    }
+
+    private static void subscribe(Map<Long, Set<Interval.Handle>> index, long key, Interval.Handle handle) {
+        var listeners = index.computeIfAbsent(key, ignored -> new HashSet<>());
         if (listeners.add(handle)) handle.onRelease(() -> {
             listeners.remove(handle);
-            if (listeners.isEmpty()) engine.blocks.remove(key);
+            if (listeners.isEmpty()) index.remove(key);
         });
+    }
+
+    public static void watchPlayers(ServerLevel world, Inputs.PlayerRange range, Interval.Handle handle) {
+        var engine = engine(world);
+        if (engine == null) handle.invalidate();
+        else engine.players.watch(world, range, handle);
+    }
+
+    public static void playerChanged(net.minecraft.server.level.ServerPlayer player, boolean leaving) {
+        if (!INSTALLED || !(player.level() instanceof ServerLevel world) || !world.getServer().isSameThread()) return;
+        var engine = engine(world);
+        if (engine != null) engine.players.changed(player, leaving);
     }
 
     public static void watchClearDay(Level world, Interval.Handle handle) {
@@ -452,7 +484,15 @@ public final class MachineEngine extends EventOrder<TickingBlockEntity> {
 
     public static void edited(Level world, BlockPos pos) {
         var engine = engine(world);
-        if (engine == null || engine.blocks.isEmpty()) return;
+        if (engine == null) return;
+        if (!engine.columns.isEmpty()) {
+            var column = engine.columns.get(ChunkPos.asLong(pos.getX(), pos.getZ()));
+            if (column != null) {
+                engine.columnWakes += column.size();
+                List.copyOf(column).forEach(Interval.Handle::invalidate);
+            }
+        }
+        if (engine.blocks.isEmpty()) return;
         var listeners = engine.blocks.get(pos.asLong());
         if (listeners != null) List.copyOf(listeners).forEach(Interval.Handle::invalidate);
     }

@@ -8,6 +8,7 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntityTicker;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.chunk.LevelChunkSection;
 import net.minecraft.world.phys.AABB;
 import net.minecraftforge.fluids.FluidStack;
@@ -33,12 +34,29 @@ public final class Inputs {
     }
     public static void watch(BlockEntity machine, Interval.Handle handle) { ((MachineEngine.Input) machine).auramchronos$watch(handle); }
     public static void watch(Level world, BlockPos pos, Interval.Handle handle) { MachineEngine.watch(world, pos, handle); }
+    public static void watchColumn(Level world, BlockPos pos, Interval.Handle handle) { MachineEngine.watchColumn(world, pos, handle); }
     public static void watchClearDay(Level world, Interval.Handle handle) { MachineEngine.watchClearDay(world, handle); }
     public static void watchArea(Level world, AABB bounds, Class<?> kind, Interval.Handle handle) {
         MachineEngine.watchArea(world, bounds, kind, handle);
     }
     public static void watchPosition(Entity entity, Interval.Handle handle) {
         ((PositionSource) entity).auramchronos$watchPosition(handle);
+    }
+
+    public record PlayerRange(BlockPos center, int radius) {
+        public PlayerRange { center = center.immutable(); }
+
+        public boolean contains(ServerPlayer player) {
+            return player.isAlive() && !player.isSpectator() && (radius < 0 || player.distanceToSqr(
+                    center.getX() + .5, center.getY() + .5, center.getZ() + .5) < (double) radius * radius);
+        }
+
+        public ServerPlayer first(ServerLevel world) {
+            for (var player : world.players()) if (contains(player)) return player;
+            return null;
+        }
+
+        public void watch(ServerLevel world, Interval.Handle handle) { MachineEngine.watchPlayers(world, this, handle); }
     }
 
     public interface PositionSource {
