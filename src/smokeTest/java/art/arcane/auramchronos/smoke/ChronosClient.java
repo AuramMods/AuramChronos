@@ -6,6 +6,9 @@ import net.minecraft.core.registries.Registries;
 import net.minecraft.core.Direction;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.inventory.AbstractFurnaceMenu;
+import net.minecraft.world.inventory.ClickType;
+import net.minecraft.world.inventory.CraftingMenu;
+import net.minecraft.world.inventory.LecternMenu;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.BlockHitResult;
@@ -31,24 +34,62 @@ public final class ChronosClient {
     private static long firstTitleFrame;
     private static boolean opened, reopened;
     private static boolean eastbound = true;
-    private static int requested;
+    private static EngineLifecycle.Request requested, acted;
+    private static int expectedSticks;
 
     private static void observeMenu(Minecraft client) {
-        int request = EngineLifecycle.menuRequest;
+        var request = EngineLifecycle.menuRequest;
         var player = client.player;
-        var oven = EngineLifecycle.OVEN;
-        if (request == EngineLifecycle.menuObserved || player == null || client.level == null || client.gameMode == null) return;
-        if (player.containerMenu instanceof AbstractFurnaceMenu menu) {
+        if (request == null || request == EngineLifecycle.menuObserved || player == null || client.level == null || client.gameMode == null) return;
+        var pos = request.pos();
+        if (requested != request) {
+            var block = pos.equals(EngineLifecycle.OVEN) ? Blocks.FURNACE : pos.equals(EngineLifecycle.DESK) ? Blocks.LECTERN : Blocks.CRAFTING_TABLE;
+            if (!client.level.getBlockState(pos).is(block) || !client.level.getBlockState(EngineLifecycle.STAND.below()).is(Blocks.STONE)) return;
+            if (pos.equals(EngineLifecycle.OVEN)) EngineLifecycle.platformReady = request;
+            if (!pos.closerToCenterThan(player.position(), 4)) return;
+            requested = request;
+            var hit = new BlockHitResult(pos.getCenter(), Direction.SOUTH, pos, false);
+            client.gameMode.useItemOn(player, InteractionHand.MAIN_HAND, hit);
+            return;
+        }
+        if (pos.equals(EngineLifecycle.OVEN) && player.containerMenu instanceof AbstractFurnaceMenu menu) {
             if (!menu.getSlot(0).getItem().is(Items.IRON_ORE) || !menu.isLit() || menu.getBurnProgress() == 0) return;
             System.out.println("Chronos client furnace " + request + " progress=" + menu.getBurnProgress());
-            player.closeContainer();
-            EngineLifecycle.menuObserved = request;
-        } else if (requested != request && client.level.getBlockState(oven).is(Blocks.FURNACE)
-                && oven.closerToCenterThan(player.position(), 4)) {
-            requested = request;
-            var hit = new BlockHitResult(oven.getCenter(), Direction.SOUTH, oven, false);
-            client.gameMode.useItemOn(player, InteractionHand.MAIN_HAND, hit);
-        }
+        } else if (pos.equals(EngineLifecycle.DESK) && player.containerMenu instanceof LecternMenu menu) {
+            if (!menu.getBook().is(Items.WRITTEN_BOOK)) return;
+            if (acted != request) {
+                if (menu.getPage() != 0) throw new AssertionError("initial page");
+                acted = request;
+                client.gameMode.handleInventoryButtonClick(menu.containerId, LecternMenu.BUTTON_NEXT_PAGE);
+                return;
+            }
+            if (menu.getPage() != 1) return;
+            System.out.println("Chronos client lectern " + request + " page=" + menu.getPage());
+        } else if (pos.equals(EngineLifecycle.TABLE) && player.containerMenu instanceof CraftingMenu menu) {
+            EngineLifecycle.clientGrid = "result=" + menu.getSlot(0).getItem() + ", inputs=" + menu.getSlot(1).getItem()
+                    + "/" + menu.getSlot(4).getItem() + ", hotbar=" + player.getInventory().getItem(7) + "/" + player.getInventory().getItem(8)
+                    + ", sticks=" + player.getInventory().countItem(Items.STICK) + ", acted=" + (acted == request);
+            if (acted != request) {
+                if (EngineLifecycle.recipeReady != request) {
+                    int slot = menu.getSlot(1).hasItem() ? 4 : 1;
+                    int hotbar = slot == 1 ? 7 : 8;
+                    if (!menu.getSlot(slot).hasItem() && player.getInventory().getItem(hotbar).is(Items.OAK_PLANKS))
+                        client.gameMode.handleInventoryMouseClick(menu.containerId, slot, hotbar, ClickType.SWAP, player);
+                    return;
+                }
+                if (!menu.getSlot(0).getItem().is(Items.STICK)
+                        || !menu.getSlot(1).hasItem() || !menu.getSlot(4).hasItem()) return;
+                expectedSticks = player.getInventory().countItem(Items.STICK) + menu.getSlot(0).getItem().getCount();
+                client.gameMode.handleInventoryMouseClick(menu.containerId, 0, 0, ClickType.QUICK_MOVE, player);
+                if (!menu.getSlot(1).hasItem() && !menu.getSlot(4).hasItem()) acted = request;
+                return;
+            }
+            if (menu.getSlot(0).hasItem() || menu.getSlot(1).hasItem() || menu.getSlot(4).hasItem()) return;
+            if (player.getInventory().countItem(Items.STICK) != expectedSticks) return;
+            System.out.println("Chronos client crafting " + request + " sticks=" + player.getInventory().countItem(Items.STICK));
+        } else return;
+        player.closeContainer();
+        EngineLifecycle.menuObserved = request;
     }
 
     @SubscribeEvent

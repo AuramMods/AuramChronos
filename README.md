@@ -1,7 +1,7 @@
 # AuramChronos
 
 Auram's opt-in simulation engine for Minecraft 1.20.1, Forge 47.4.10 and Java 17.
-The engine is off by default. With AuramChronos 1.0.1 installed, add
+The engine is off by default. With the production jar from this checkout, add
 `-Dauramchronos.engine=true` to the server or integrated client's Java arguments
 and restart. Use a test world first. No lab jar is needed to play.
 
@@ -14,14 +14,16 @@ Use AuramCore 1.0.426 or newer in the pack. Older Core builds contain duplicate 
 ./gradlew clean build --no-daemon
 jar="$PWD/build/libs/AuramChronos-1.0.1.jar"
 java -cp "$jar" examples/Press.java
+java -cp "$jar" examples/Relay.java
 cd /path/to/Auram
 python3 scripts/chronos.py "$jar" --demo
 ```
 
 The demo uses Python 3.11+, Java 17, the pack's Forge libraries, and the matching
 `-smoke-test.jar`. It runs the same inputs with the engine off and on, restarts a
-copy of the saved world with the engine disabled, and prints the local `engine.html`
-path. See the [lab guide](https://github.com/AuramMods/Auram/blob/main/docs/CHRONOS_LAB.md)
+copy of the saved world with the engine disabled, and prints the paths to the
+`engine.html` inspector and `vanilla.json` operation ledger. See the
+[lab guide](https://github.com/AuramMods/Auram/blob/main/docs/CHRONOS_LAB.md)
 for prerequisites, client checks and how to read the report. The
 [coverage matrix](ENGINE.md) records tested families and where they still call the host.
 
@@ -58,9 +60,10 @@ check with its chunk. Reads project only the turns earned so far, including the
 current turn only after that slot. An input change closes the interval first.
 Some effects, such as charging or callbacks, still need an ordered service each turn.
 
-`PredictionLane` schedules detached production batches, villager item and living
-sensor orders and reusable navigation terrain. Deadline, demand across links,
-distance and missed turns affect admission. World access, recipe callbacks,
+`PredictionLane` schedules detached production batches, spatial indexes for
+busy intake sections, villager sensor orders and reusable navigation terrain.
+Deadline, demand across links, distance and missed turns affect admission.
+World access, recipe callbacks,
 visibility, path selection and inventory mutations stay on the server. A late or
 invalid answer costs one inline calculation, never a wait for the worker. A
 blocked machine waits on its input, not on a thread. Neither a chunk boundary nor
@@ -89,6 +92,13 @@ with `Inputs.adapt(original)` and register `ADAPTED` instead.
    on the next `commit`. Observe before reads with `Inputs.observe` and invalidate
    **before** writes with `Inputs.change`, including cached capability writes.
    Bind other resources with `Inputs.watch` in `subscribe`. Save normal fields.
+
+For an operation selected by a neighbor, menu or scheduled tick, see the
+[event-only relay](examples/Relay.java). Register a `Kind.BLOCK` key with
+`Machines.Event.of`. In game, call `Inputs.dispatch(level, key, input)`
+at the selected point. Run the original operation only if dispatch returns
+false. The standalone example calls the resolved port directly. No clock is
+installed, even when a duplicate notification produces no effect.
 
 `VanillaMachines`, `Thermal`, `Kitchen`, `Entangled`, `Quantum` and `EntityModels`
 are production bindings. `NoTicker` is a Forge fixture, not counted as coverage.

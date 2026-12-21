@@ -79,11 +79,15 @@ public final class EngineKitchenReplay {
                 if (!stove.addItem(food, recipe, slot)) throw new AssertionError("stove insertion");
             }
             skillet.addItemToCook(new ItemStack(Items.PORKCHOP), FakePlayerFactory.getMinecraft(world));
-            for (int index = 1; index <= 2; index++) {
+            for (int index = 0; index < machines.size(); index++) {
                 var owner = machines.get(index);
                 var state = owner.saveWithoutMetadata();
-                if (index == 1) state.putIntArray("CookingTotalTimes", new int[] {75, 0, 0, 0, 0, 90});
-                else state.putInt("CookTimeTotal", 110);
+                if (index == 0) state.put("Container", new ItemStack(Items.AIR, 0).save(new CompoundTag()));
+                else if (index == 1) state.putIntArray("CookingTotalTimes", new int[] {75, 0, 0, 0, 0, 90});
+                else {
+                    state.put("Skillet", new ItemStack(Items.AIR, 0).save(new CompoundTag()));
+                    state.putInt("CookTimeTotal", 110);
+                }
                 owner.load(state);
             }
             drops.clear();

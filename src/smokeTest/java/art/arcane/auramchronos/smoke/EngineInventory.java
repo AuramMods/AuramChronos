@@ -13,13 +13,14 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 
 final class EngineInventory {
     private record Entry(String target, String type, String block, String base, String ticker,
                          Integer states, Integer tickingStates, String tickingExample, Map<String, Integer> factories) {}
+    private record Registry(List<String> types, Map<String, Map<String, Integer>> blocks) {}
 
     private static Map<String, Integer> factories(Block block) {
         var counts = new TreeMap<String, Integer>();
@@ -36,10 +37,15 @@ final class EngineInventory {
 
     static void capture(ServerLevel world) throws IOException {
         var entries = new ArrayList<Entry>();
-        var registrations = new HashMap<Block, Integer>();
-        for (var type : BuiltInRegistries.BLOCK_ENTITY_TYPE)
-            for (var block : ((ChronosTypeAccess) type).chronosSmoke$blocks()) registrations.merge(block, 1, Integer::sum);
-        var shared = new HashMap<Block, Map<String, Integer>>();
+        var types = BuiltInRegistries.BLOCK_ENTITY_TYPE.keySet().stream().map(Object::toString)
+                .filter(name -> name.startsWith("minecraft:")).sorted().toList();
+        var blocks = new TreeMap<String, Map<String, Integer>>();
+        for (var block : BuiltInRegistries.BLOCK) {
+            if (!(block instanceof EntityBlock)) continue;
+            String name = BuiltInRegistries.BLOCK.getKey(block).toString();
+            if (name.startsWith("minecraft:")) blocks.put(name, factories(block));
+        }
+        Files.writeString(Path.of("engine-factories.json"), new Gson().toJson(new Registry(types, blocks)));
         for (var type : BuiltInRegistries.BLOCK_ENTITY_TYPE) {
             var id = BuiltInRegistries.BLOCK_ENTITY_TYPE.getKey(type).toString();
             for (var block : ((ChronosTypeAccess) type).chronosSmoke$blocks()) {
@@ -66,8 +72,7 @@ final class EngineInventory {
                     ticker = "unresolved: " + failure.getClass().getSimpleName();
                 }
                 entries.add(new Entry(target, id, block.getClass().getName(), block.getClass().getSuperclass().getName(),
-                        ticker, states, ticking, example, target.startsWith("minecraft:") && registrations.get(block) > 1
-                        ? shared.computeIfAbsent(block, EngineInventory::factories) : null));
+                        ticker, states, ticking, example, blocks.get(target)));
             }
         }
         entries.sort(Comparator.comparing(Entry::type).thenComparing(Entry::target));

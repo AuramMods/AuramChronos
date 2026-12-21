@@ -1,15 +1,69 @@
 # Simulation engine progress
 
-This tracks the opt-in engine, not earlier forecasts or the installed pack jar.
 Run the pack's `scripts/chronos.py <production-jar> --demo` with the matching
-smoke jar beside it. The [December 20 capture](https://github.com/AuramMods/Auram/blob/main/docs/chronos-engine-example.html)
-used pack `d5c66dcc`, 641 loaded mods and four workers. The production jar's
-SHA-256 was `2961436340969608e011c17175a67cf368ef5e9cb9a5cf543a50807c50adec80`.
-The clean build passed 87 tests and the public jar ran `examples/Press.java`.
-Independent probes counted bound visits, not server time. The owner still
-performed 73,544 recurring services.
-The inspector includes a registry inventory and scoped evidence, not a claim
-that all installed recipes or mod interactions were exercised.
+smoke jar beside it. It writes `vanilla.json` and `engine.html` in the first
+server directory. See the [lab guide](https://github.com/AuramMods/Auram/blob/main/docs/CHRONOS_LAB.md)
+for the minimal Forge comparison. The engine stays opt-in. The candidate and
+the pack's installed jar both report 1.0.1 but have different contents.
+
+## Vanilla acceptance, December 20, 2026
+
+The clean build and the final smoke rebuild passed. The Java suite ran 119
+tests. `Press.java` and `Relay.java` ran against the production jar, SHA-256
+`ce1ed3c997c58289a4413649c29c5e31c1109bae17c284e1cace97b5ab9b8766`.
+The same file ran on the dedicated and integrated servers. No release or
+default change is implied by this evidence.
+
+* Minimal Forge on pack `06e95ccd` ran 404 host turns and 404 inline turns.
+  The 41 types mapped to 163 vanilla pairs and 3,235 states. All 181 operations
+  had paired evidence. Recurring visits went from 37,529 to 684. No worker jobs
+  ran. Only the navigation use log overflowed, by 4,587 samples. No machine
+  records were lost.
+* Auram `450cbebc` with Core 1.0.443 and 641 loaded mods used the same smoke
+  jar as the inline run, SHA-256
+  `f5fa0053d954aa15bdada4196a107b14c16ec6219b2cde21c4900a1d83af4c6c`.
+  The 41 types mapped to 164 vanilla pairs and 3,387 state mappings, with 22
+  types ticking on at least one state. None of the Forge pairs disappeared.
+  The reverse scan covered 168 vanilla blocks and 3,395 states, including
+  five blocks with foreign storage. The barrel's extra beacon registration
+  never created a beacon. Movement, not the default factory, creates a piston
+  entity. The 124 foreign blocks using vanilla types are outside this port.
+* In that four-worker run the ledger classified 64 engine and 36 hybrid
+  operations, 81 storage rows and one registration only. The 181 paired
+  rows comprise 82 recurring, 11 scheduled, seven event and 81 storage cases.
+  None were unresolved or refused. Each recurring case reduced bound visits.
+  Across those cases, 38,741 visits fell to 726 and 38,744 original body
+  entries to 36. The separate intake and production grids are not in these
+  totals. Across the enabled workload the owner performed 75,158 recurring
+  services, including active vapor and collision work. This is not a TPS test.
+* In 35 batches, 811 production advances used worker results. One stale
+  decision ran inline. Four consumed arrival masks pruned 25,592 candidates
+  in 320 queries. Twenty pairs of accepted jobs overlapped on different
+  threads and chunks, including 13 production pairs and six arrival pairs.
+  No trace records were lost. The lab also switched the smelting family,
+  reloaded resources and changed worker limits to zero, one and three.
+* The isolated 641-mod demo on `12a9a6b3` and its cold restart on `06e95ccd`
+  used smoke `be9913178602` and identical staged jars. The disabled server
+  checked disk NBT and native loading of the furnace, jukebox, brewing stand
+  and Thermal machine. The furnace resumed at 41 and an authored machine ran
+  once inline. The engine was absent.
+* The 728-mod integrated client on `a86a0133`, smoke `7dcecf78be43`, saw
+  synchronized progress in two new worlds. Each player turned a lectern to
+  page one, triggered both pulse edges and quick-moved four crafted sticks.
+  The second world inherited neither machine state nor the first worker limit.
+
+`EngineChunkReplay` releases a dirty chunk during playback, verifies that the
+old interval detached, leaves the chunk absent for 25 turns and compares the
+reloaded NBT. The new jukebox advances once on each of 24 resumed turns. The
+fixture marks the chunk dirty to require an actual save, not to change the
+game's normal autosave policy.
+
+## Per-operation evidence
+
+Rows record the run that exercised each change. A visit is a bound dispatch,
+not a measurement of server time. Host effects, services and worker use have
+separate probes. A verified operation does not cover every recipe or another
+mod's subclass.
 
 | Area | Implemented and checked | Limits and follow-up |
 | --- | --- | --- |
@@ -42,6 +96,17 @@ that all installed recipes or mod interactions were exercised.
 | Farmer's Delight | `EngineKitchenReplay` matched 404 turns in Auram (`chronos-fj5uqr_n`): interrupted heat, stew held until a bowl arrived, two stove meals, a spill and skillet completion. Pot, stove and skillet visits went from 404/393/404 to 7/9/5, original bodies from 1,201 to zero. The unlit stove earned no time. | Custom recipes and blocked serving retain the required live service. |
 | Shared resources | `Networks.alias`, `MachineNetwork` and `Topology` join directional hopper subscriptions to canonical live resources. `EngineAliasReplay` in Auram (`chronos-x6odh024`) matched 404 turns in 23 hopper visits, delivering five iron and three gold via Entangled. Simulated insertion, cached write, relink, unbind, replacement and missing chunk all passed. | Unknown or incomplete paths require the real transfer attempt. |
 | AE2 | `Networks.shared` follows the AE2 tick manager and non-local connections. `EngineGridReplay` matched formed Overworld/Nether rings, 300 connected turns, remote refill, disconnection, demand isolation and reconnection. 7,272 → 189 bridge visits. `MachineEngine.prepare` uses component demand and validates the group on return. | AE2 still owns device cadence, transactions and grid energy. |
+
+## Earlier example and regression baseline
+
+The [December 20 example](https://github.com/AuramMods/Auram/blob/main/docs/chronos-engine-example.html)
+used pack `d5c66dcc` and production SHA-256
+`2961436340969608e011c17175a67cf368ef5e9cb9a5cf543a50807c50adec80`.
+That build passed 87 tests and ran `examples/Press.java`. It recorded 73,544
+recurring owner services. The following counts belong to that earlier build.
+
+| Area | Implemented and checked | Limits and follow-up |
+| --- | --- | --- |
 | Production workers | `Evolution` and `MachineBatches` apply detached advances at ordered observation slots. The replay includes 256 productive machines across four chunks with an interruption. The owner accepted 807 results from 33 batches. One stale and two late decisions ran inline. `MachineBatchesTest` covers reversed, duplicate, failed and saturated work. | Per-member validation and effects stay on the owner. |
 | Villagers | `Machines.Product` binds both sensor orders and navigation terrain to the same lane. Forge and Auram matched movement, ties, edited terrain, combat, changed targets, dimension transfer and, in Auram, nested Adapt cancellation. The combined run consumed 16 tables for 1,132 answers and six orders per sensor. At equal urgency, three missed turns promote distant work over persistent inherited demand. | Host retains visibility, path search and mutations. |
 | Combined capture | `EngineTrace`, `EngineInventory` and the inspector show 61 accepted jobs on four workers, ten overlapping cross-chunk production pairs and zero dropped records. Across 6,261 block/type mappings and registered operations, two engine and 34 hybrid rows had live evidence. Four topology, 3,526 legacy and 2,864 unobserved rows do not count as conversions. | Counts are per operation, not mods or a TPS measurement. Twelve Thermal siblings were idle only. |

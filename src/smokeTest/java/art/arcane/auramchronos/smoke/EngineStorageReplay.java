@@ -146,7 +146,7 @@ public final class EngineStorageReplay {
         saved.add(new Saved(live, tag));
     }
 
-    private static void verifyNoTile(ServerLevel world, BlockPos pos) {
+    static void verifyNoTile(ServerLevel world, BlockPos pos) {
         if (world.getBlockState(pos).hasBlockEntity() || world.getBlockEntity(pos) != null
                 || ((ChronosTickerAccess) world.getChunkAt(pos)).chronosSmoke$tickers().containsKey(pos))
             throw new AssertionError("Unexpected tile at " + world.getBlockState(pos));

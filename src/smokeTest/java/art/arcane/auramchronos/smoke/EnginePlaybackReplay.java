@@ -13,7 +13,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 final class EnginePlaybackReplay {
-    private static final BlockPos POS = new BlockPos(322, 260, 3);
+    static final BlockPos POS = new BlockPos(322, 260, 3);
     private final List<String> reference = new ArrayList<>();
     private JukeboxBlockEntity deck;
     private int visits, bodies, pulses, stops, dormant;
