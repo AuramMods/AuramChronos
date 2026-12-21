@@ -8,6 +8,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.entity.DecoratedPotBlockEntity;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 
@@ -16,11 +17,14 @@ import java.util.Set;
 import static art.arcane.auramchronos.api.Operations.*;
 
 @Mod.EventBusSubscriber(modid = "auramchronos_smoke")
-public final class NoTicker implements Machines.Fields<DecoratedPotBlockEntity, Integer, Integer> {
+public final class NoTicker implements Machines.Fields<NoTicker.Fixture, Integer, Integer> {
+    static final class Fixture extends DecoratedPotBlockEntity {
+        Fixture(BlockPos pos, BlockState state) { super(pos, state); }
+    }
     private static final BlockPos ADDRESS = new BlockPos(330, 225, 9);
     private static final Traits TRAITS = new Traits(Clock.ELIGIBLE_CALL, Set.of(), Set.of("observer"),
             Set.of(Effect.WRITE_COUNTER), Set.of(Wake.INPUT, Wake.DEADLINE), Set.of(Stop.COMPLETION));
-    private static DecoratedPotBlockEntity subject;
+    private static Fixture subject;
     private static int remaining, calls;
 
     @SubscribeEvent public static void register(RegisterMachines event) {
@@ -29,10 +33,10 @@ public final class NoTicker implements Machines.Fields<DecoratedPotBlockEntity, 
                 new Family<>("fixture", Integer.class, Integer.class, TRAITS, value -> Math.max(0, value - 1)), new NoTicker());
     }
 
-    public Class<DecoratedPotBlockEntity> type() { return DecoratedPotBlockEntity.class; }
+    public Class<Fixture> type() { return Fixture.class; }
     public Traits hooks() { return TRAITS; }
-    public Integer read(DecoratedPotBlockEntity live) { return live == subject ? remaining : 0; }
-    public Interval commit(DecoratedPotBlockEntity live, Integer action) {
+    public Integer read(Fixture live) { return live == subject ? remaining : 0; }
+    public Interval commit(Fixture live, Integer action) {
         if (live != subject) return Interval.Rest.UNTIL_INPUT;
         calls++;
         remaining = action;
@@ -47,7 +51,8 @@ public final class NoTicker implements Machines.Fields<DecoratedPotBlockEntity, 
         if (turn == 1) {
             world.setBlockAndUpdate(ADDRESS, Blocks.AIR.defaultBlockState());
             world.setBlockAndUpdate(ADDRESS, Blocks.DECORATED_POT.defaultBlockState());
-            subject = (DecoratedPotBlockEntity) world.getBlockEntity(ADDRESS);
+            subject = new Fixture(ADDRESS, world.getBlockState(ADDRESS));
+            world.setBlockEntity(subject);
             remaining = 100;
             calls = 0;
         }

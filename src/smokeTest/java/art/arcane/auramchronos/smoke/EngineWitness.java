@@ -16,7 +16,7 @@ import java.util.Map;
 
 final class EngineWitness {
     private record Key(String type, String target, String operation) {}
-    private enum Mode { MODEL, BOUNDARY, MIXED, STORAGE, SCHEDULED }
+    private enum Mode { MODEL, BOUNDARY, MIXED, STORAGE, SCHEDULED, MENU }
     private record Evidence(Key key, String fixture, List<String> cases, Mode mode, String hostEffect, Counts original, Counts engine) {}
     static final class Counts {
         int observed, bound, bodies;
@@ -49,9 +49,13 @@ final class EngineWitness {
         return record(owner, fixture, Mode.MIXED, hostEffect, cases);
     }
 
-    void storage(BlockEntity owner, Object fixture, String... cases) {
+    Counts storage(BlockEntity owner, Object fixture, String... cases) {
         verifyUnticked(owner);
-        record(owner, fixture, Mode.STORAGE, null, cases);
+        return record(owner, fixture, Mode.STORAGE, null, cases);
+    }
+
+    Counts menu(String target, Object fixture, String... cases) {
+        return evidence(new Key("", target, "menu"), fixture, Mode.MENU, null, cases);
     }
 
     static void verifyUnticked(BlockEntity owner) {
@@ -82,6 +86,10 @@ final class EngineWitness {
     private Counts evidence(BlockEntity owner, String operation, Object fixture, Mode mode, String hostEffect, String... cases) {
         var key = new Key(BuiltInRegistries.BLOCK_ENTITY_TYPE.getKey(owner.getType()).toString(),
                 BuiltInRegistries.BLOCK.getKey(owner.getBlockState().getBlock()).toString(), operation);
+        return evidence(key, fixture, mode, hostEffect, cases);
+    }
+
+    private Counts evidence(Key key, Object fixture, Mode mode, String hostEffect, String... cases) {
         var row = records.computeIfAbsent(key, ignored -> new Evidence(key, fixture.getClass().getSimpleName(),
                 List.of(cases), mode, hostEffect, new Counts(), new Counts()));
         var counts = enabled ? row.engine : row.original;
@@ -104,6 +112,7 @@ final class EngineWitness {
     void write() throws IOException {
         for (var row : records.values()) {
             boolean valid = switch (row.mode) {
+                case MENU -> !row.original.effects.isEmpty() && row.original.effects.equals(row.engine.effects);
                 case SCHEDULED -> row.original.bound > 0 && row.original.bodies == row.original.bound
                         && row.engine.bound == row.original.bound && row.engine.bodies == 0;
                 case STORAGE -> row.original.bound == 0 && row.engine.bound == 0 && row.original.bodies == 0 && row.engine.bodies == 0;
