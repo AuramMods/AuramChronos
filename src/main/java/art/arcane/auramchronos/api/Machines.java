@@ -6,6 +6,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.BiConsumer;
+import java.util.function.Function;
 
 import static art.arcane.auramchronos.api.Operations.*;
 
@@ -22,6 +23,16 @@ public final class Machines {
     }
 
     public interface Event<Live, State, Action> extends Fields<Live, State, Action> {
+        static <Live, State, Action> Event<Live, State, Action> of(Class<Live> type, Traits hooks,
+                Function<Live, State> capture, BiConsumer<Live, Action> effect) {
+            return new Event<>() {
+                public Class<Live> type() { return type; }
+                public Traits hooks() { return hooks; }
+                public State read(Live live) { return capture.apply(live); }
+                public void apply(Live live, Action action) { effect.accept(live, action); }
+            };
+        }
+
         void apply(Live live, Action action);
         @Override default Interval commit(Live live, Action action) {
             apply(live, action);

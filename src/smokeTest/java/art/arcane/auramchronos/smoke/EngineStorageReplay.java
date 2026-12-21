@@ -152,7 +152,7 @@ public final class EngineStorageReplay {
             throw new AssertionError("Unexpected tile at " + world.getBlockState(pos));
     }
 
-    private static FakePlayer visitor(ServerLevel world, BlockPos pos) {
+    static FakePlayer visitor(ServerLevel world, BlockPos pos) {
         var visitor = new FakePlayer(world, new GameProfile(new UUID(0, 837), "ChronosMenus"));
         visitor.setPos(pos.getX() + .5, pos.getY() + 1, pos.getZ() + .5);
         return visitor;

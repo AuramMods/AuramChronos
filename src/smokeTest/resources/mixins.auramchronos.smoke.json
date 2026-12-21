@@ -43,6 +43,7 @@
     "ChronosReceiptProbe",
     "ChronosSelectionProbe",
     "ChronosScheduledProbe",
+    "ChronosViewerProbe",
     "ChronosCatalystProbe",
     "ChronosCursorProbe",
     "ChronosHiveProbe",
