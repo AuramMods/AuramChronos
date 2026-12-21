@@ -12,6 +12,7 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.NonNullList;
+import net.minecraft.core.SectionPos;
 import net.minecraft.server.level.FullChunkStatus;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.inventory.ContainerData;
@@ -42,6 +43,7 @@ import java.util.Map;
 public final class MachineEngine extends EventOrder<TickingBlockEntity> {
     public static final boolean INSTALLED = Boolean.getBoolean("auramchronos.engine");
     private static final Map<MinecraftServer, Session> servers = new java.util.concurrent.ConcurrentHashMap<>();
+    private static final PredictionLane.Source ARRIVALS = new PredictionLane.Source("ARRIVALS", PredictionLane.Purpose.LIVE);
     private final ServerLevel world;
     private final boolean sable = ModList.get().isLoaded("sable");
     private Session session;
@@ -434,6 +436,21 @@ public final class MachineEngine extends EventOrder<TickingBlockEntity> {
         var engine = engine(world);
         if (engine == null) handle.invalidate();
         else engine.areas.watch(bounds, kind, handle);
+    }
+
+    static void prepareAreas(MinecraftServer server, PredictionLane lane, int now) {
+        if (lane.limits().workers() == 0) return;
+        for (var world : server.getAllLevels()) {
+            var engine = engine(world);
+            if (engine == null) continue;
+            java.util.function.LongFunction<PredictionLane.Priority> rank = section -> {
+                var area = new PredictionLane.Area(world.dimension().location().toString(), SectionPos.x(section), SectionPos.z(section));
+                return new PredictionLane.Priority(area, now + 1, 0, Chronos.distance(world, SectionPos.of(section).center()), ARRIVALS);
+            };
+            var trace = trace(world);
+            engine.areas.prepare(lane, now, rank, trace);
+            engine.players.arrivals.prepare(lane, now, rank, trace);
+        }
     }
 
     public static void entered(net.minecraft.world.entity.Entity entity) {

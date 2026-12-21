@@ -3,6 +3,7 @@ package art.arcane.auramchronos;
 import art.arcane.auramchronos.api.Interval;
 import art.arcane.auramchronos.api.Machines;
 import art.arcane.auramchronos.api.Operations;
+import art.arcane.auramchronos.api.PredictionLane;
 import art.arcane.auramchronos.api.Topology;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -31,6 +32,7 @@ final class EngineTrace {
     record Edge(int tick, long generation, Location from, Location to, String relation, String direction,
                 String action, int priority) {}
     record Binding(String target, String type, String implementation, String base, String registration) {}
+    record Arrival(PredictionLane.Area area, PredictionLane.Timing timing, int bounds) {}
     record Coverage(Operations.Key key, String family, String source, long applied, long fallback, String reason,
                     String implementation, String clock, Map<String, Long> reasons) {}
 
@@ -38,6 +40,7 @@ final class EngineTrace {
     private final int limit;
     private final List<Change> changes = new ArrayList<>();
     private final List<Edge> edges = new ArrayList<>();
+    private final List<Arrival> arrivals = new ArrayList<>();
     private final Map<String, Binding> bindings = new HashMap<>();
     private final Map<Operations.Key, long[]> activity = new HashMap<>();
     private final Map<Operations.Key, Map<String, Long>> refusals = new HashMap<>();
@@ -50,6 +53,11 @@ final class EngineTrace {
     }
 
     String status() { return " transitions/projections/wakes=" + changes.size() + " edges=" + edges.size() + " omitted=" + dropped; }
+
+    void arrival(PredictionLane.Area area, PredictionLane.Timing timing, int bounds) {
+        if (arrivals.size() >= limit) dropped++;
+        else arrivals.add(new Arrival(area, timing, bounds));
+    }
 
     void bound(BlockEntity owner, String target, String registration) {
         if (bindings.size() >= limit && !bindings.containsKey(target)) { dropped++; return; }
@@ -128,6 +136,7 @@ final class EngineTrace {
             if (coverage.size() < limit) coverage.add(new Coverage(key, null, "REJECTED", 0, 0, reason, null, null, Map.of()));
         });
         return Map.of("schema", 1, "generation", catalog.generation(), "changes", List.copyOf(changes),
+                "arrivals", List.copyOf(arrivals),
                 "edges", List.copyOf(edges), "bindings", List.copyOf(bindings.values()), "coverage", List.copyOf(coverage),
                 "dropped", dropped + catalog.ports().size() + catalog.rejected().size() - coverage.size());
     }

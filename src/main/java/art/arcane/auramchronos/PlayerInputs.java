@@ -14,7 +14,7 @@ import java.util.Set;
 
 final class PlayerInputs {
     private record Departure(Inputs.PlayerRange range, Interval.Handle handle) {}
-    private final AreaInputs arrivals = new AreaInputs();
+    final AreaInputs arrivals = new AreaInputs();
     private final Inputs.Changes wide = new Inputs.Changes();
     private final Map<ServerPlayer, Set<Departure>> departures = new IdentityHashMap<>();
     private long watched, tests, exits;

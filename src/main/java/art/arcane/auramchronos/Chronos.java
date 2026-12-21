@@ -345,8 +345,10 @@ public final class Chronos {
         if (runtime.ground != null) runtime.ground.expire(now);
         runtime.pending.values().removeIf(job -> job.deadline() < now);
         runtime.lane.expire(now);
-        if (MachineEngine.INSTALLED) runtime.production.prepare(now);
-        else runtime.forecasts.prepare(runtime.lane, now);
+        if (MachineEngine.INSTALLED) {
+            runtime.production.prepare(now);
+            MachineEngine.prepareAreas(runtime.server, runtime.lane, now);
+        } else runtime.forecasts.prepare(runtime.lane, now);
         if (runtime.forage != null) runtime.forage.prepare(now);
         if (runtime.perception != null) runtime.perception.prepare(now);
         if (runtime.routes != null) runtime.routes.prepare(now);

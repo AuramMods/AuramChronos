@@ -129,6 +129,7 @@ public final class EngineReplay {
         trial.cooking.visit(machine, body);
         trial.playback.visit(machine, body);
         trial.transfers.visit(machine, body);
+        trial.batches.intake.visit(machine, body);
         if (trial.thermal != null) trial.thermal.visit(machine, body);
         if (trial.kitchen != null) trial.kitchen.visit(machine, body);
         if (trial.alias != null && !body) trial.alias.visit(machine);
@@ -277,7 +278,7 @@ public final class EngineReplay {
         if (PotionUtils.getPotion(stand.getItem(0)) != Potions.AWKWARD) throw new AssertionError("Missing brew: " + stand.saveWithoutMetadata());
         String result = "engine=" + enabled + " bound=" + bound + " body=" + nativeCalls + " idle=" + idleVisits
                 + " heatVisits=" + heatVisits + " brewCanceled=" + cancellations
-                + lids.counts() + cooking.counts() + transfers.counts() + gateway.counts() + conduit.counts()
+                + lids.counts() + cooking.counts() + transfers.counts() + batches.intake.counts() + gateway.counts() + conduit.counts()
                 + hives.counts() + beacon.counts() + spawner.counts() + sculk.counts() + playback.counts() + transients.counts()
                 + (thermal == null ? "" : thermal.counts()) + (kitchen == null ? "" : kitchen.counts())
                 + (alias == null ? "" : alias.counts())

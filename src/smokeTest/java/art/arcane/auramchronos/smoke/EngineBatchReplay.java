@@ -20,6 +20,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 final class EngineBatchReplay {
+    final EngineIntakeReplay intake = new EngineIntakeReplay();
     private final List<BlockPos> areas = new ArrayList<>();
     private final List<BlockEntity> group = new ArrayList<>();
     private final List<List<CompoundTag>> reference = new ArrayList<>();
@@ -41,6 +42,7 @@ final class EngineBatchReplay {
     }
 
     void before(ServerLevel world, int turn) {
+        intake.before(world, turn, areas);
         if (turn == 1) {
             row = 0;
             group.clear();
@@ -69,6 +71,7 @@ final class EngineBatchReplay {
     }
 
     void after(ServerLevel world, int turn, boolean enabled) throws IOException {
+        intake.after(world, turn, enabled);
         if (turn != 50 && turn != 100 && turn != 205 && turn != 300 && turn != 404) return;
         var state = group.stream().map(machine -> machine.saveWithoutMetadata().copy()).toList();
         if (!enabled) reference.add(state);
