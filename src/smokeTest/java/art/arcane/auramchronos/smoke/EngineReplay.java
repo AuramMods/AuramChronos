@@ -45,6 +45,7 @@ public final class EngineReplay {
     private final EngineStorageReplay storage = new EngineStorageReplay();
     private final EngineContainerReplay containers = new EngineContainerReplay();
     private final EngineSignalReplay signals = new EngineSignalReplay();
+    private final EngineSelectedReplay selectedEvents = new EngineSelectedReplay();
     private final EngineEventReplay events = new EngineEventReplay();
     private final EngineThermalReplay thermal = net.minecraftforge.fml.ModList.get().isLoaded("thermal_expansion") ? new EngineThermalReplay() : null;
     private final EngineKitchenReplay kitchen = net.minecraftforge.fml.ModList.get().isLoaded("farmersdelight") ? new EngineKitchenReplay() : null;
@@ -205,6 +206,7 @@ public final class EngineReplay {
         storage.before(world, turn, witness);
         containers.before(world, turn, witness);
         signals.before(world, turn, witness);
+        selectedEvents.before(world, turn, witness);
         events.before(world, turn, enabled);
         if (thermal != null) thermal.before(world, turn);
         if (kitchen != null) kitchen.before(world, turn);
@@ -253,6 +255,7 @@ public final class EngineReplay {
         sculk.after(world, turn, enabled);
         storage.after(turn);
         signals.after(world, turn, enabled);
+        selectedEvents.after(world, turn, enabled);
         events.after(world, turn, enabled);
         if (thermal != null) thermal.after(turn, enabled);
         if (kitchen != null) kitchen.after(turn, enabled);

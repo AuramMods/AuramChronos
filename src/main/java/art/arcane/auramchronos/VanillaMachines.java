@@ -135,6 +135,8 @@ public final class VanillaMachines {
         SculkPulses.register(machines);
         Viewers.register(machines);
         Signals.register(machines);
+        CommandPulses.register(machines);
+        Archaeology.register(machines);
         GameEvents.register(machines);
         machines.register(SCHEMA, block("minecraft:brewing_stand"), ADAPTED, STAND, new Stand());
         machines.register(SCHEMA, block("minecraft:daylight_detector"), ADAPTED, DAYLIGHT, new Detector());
