@@ -13,6 +13,7 @@ import net.minecraft.world.level.chunk.LevelChunkSection;
 import net.minecraft.world.phys.AABB;
 import net.minecraftforge.fluids.FluidStack;
 
+import java.util.AbstractList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
@@ -35,6 +36,9 @@ public final class Inputs {
     public static void watch(BlockEntity machine, Interval.Handle handle) { ((MachineEngine.Input) machine).auramchronos$watch(handle); }
     public static void watch(Level world, BlockPos pos, Interval.Handle handle) { MachineEngine.watch(world, pos, handle); }
     public static void watchColumn(Level world, BlockPos pos, Interval.Handle handle) { MachineEngine.watchColumn(world, pos, handle); }
+    public static void watchChunk(ServerLevel world, long chunk, Interval.Handle handle) {
+        MachineEngine.watchChunk(world, chunk, handle);
+    }
     public static void watchClearDay(Level world, Interval.Handle handle) { MachineEngine.watchClearDay(world, handle); }
     public static void watchArea(Level world, AABB bounds, Class<?> kind, Interval.Handle handle) {
         MachineEngine.watchArea(world, bounds, kind, handle);
@@ -80,6 +84,38 @@ public final class Inputs {
         private static boolean inside(int coordinate, int radius) {
             int local = coordinate & 15;
             return local >= radius && local < 16 - radius;
+        }
+    }
+
+    public interface Publisher {
+        Changes auramchronos$changes();
+    }
+
+    public static final class ObservedList<Value> extends AbstractList<Value> {
+        private final List<Value> values;
+        private final Changes changes;
+
+        public ObservedList(List<Value> values, Changes changes) {
+            this.values = values;
+            this.changes = changes;
+        }
+
+        public int size() { return values.size(); }
+        public Value get(int index) { return values.get(index); }
+        public Value set(int index, Value value) {
+            changes.publish();
+            return values.set(index, value);
+        }
+        public void add(int index, Value value) {
+            changes.publish();
+            values.add(index, value);
+            modCount++;
+        }
+        public Value remove(int index) {
+            changes.publish();
+            var removed = values.remove(index);
+            modCount++;
+            return removed;
         }
     }
 

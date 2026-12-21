@@ -227,6 +227,7 @@ public final class MachineEngine extends EventOrder<TickingBlockEntity> {
         counts.put("columns.live", (long) engine.columns.size());
         counts.put("columns.subscriptions", engine.columnSubscriptions);
         counts.put("columns.wakes", engine.columnWakes);
+        ChunkReadiness.of(engine.world.getChunkSource().chunkMap).counts(counts);
         var runtime = Chronos.owner(engine.world.getServer());
         if (runtime != null) {
             counts.put("workers", (long) runtime.workers());
@@ -393,7 +394,7 @@ public final class MachineEngine extends EventOrder<TickingBlockEntity> {
         else network.attach(owner, shared.provider(), binding);
     }
 
-    public static void change(Object target) {
+    public static void dirty(Object target) {
         if (INSTALLED && target instanceof Access access) {
             if (target instanceof BlockEntity owner && owner.getLevel() instanceof ServerLevel level
                     && level.getServer().isSameThread()) {
@@ -401,6 +402,12 @@ public final class MachineEngine extends EventOrder<TickingBlockEntity> {
                 if (session != null) session.network.changed(owner);
             }
             access.auramchronos$edited();
+        }
+    }
+
+    public static void change(Object target) {
+        if (INSTALLED && target instanceof Access access) {
+            dirty(target);
             var handle = access.auramchronos$interval();
             if (handle == null) return;
             access.auramchronos$interval(null);
@@ -448,6 +455,10 @@ public final class MachineEngine extends EventOrder<TickingBlockEntity> {
             engine.columnSubscriptions++;
             subscribe(engine.columns, ChunkPos.asLong(pos.getX(), pos.getZ()), handle);
         }
+    }
+
+    public static void watchChunk(ServerLevel world, long chunk, Interval.Handle handle) {
+        ChunkReadiness.of(world.getChunkSource().chunkMap).watch(chunk, handle);
     }
 
     private static void subscribe(Map<Long, Set<Interval.Handle>> index, long key, Interval.Handle handle) {

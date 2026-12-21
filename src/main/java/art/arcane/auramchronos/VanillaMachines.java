@@ -130,6 +130,9 @@ public final class VanillaMachines {
         Hives.register(machines);
         Beacons.register(machines);
         Spawners.register(machines);
+        Vibrations.register(machines);
+        Catalysts.register(machines);
+        SculkPulses.register(machines);
         GameEvents.register(machines);
         machines.register(SCHEMA, block("minecraft:brewing_stand"), ADAPTED, STAND, new Stand());
         machines.register(SCHEMA, block("minecraft:daylight_detector"), ADAPTED, DAYLIGHT, new Detector());

@@ -5,6 +5,7 @@ import art.arcane.auramchronos.api.Inputs;
 import art.arcane.auramchronos.api.Interval;
 import org.spongepowered.asm.mixin.Unique;
 import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.gameevent.vibrations.VibrationSystem;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -43,7 +44,14 @@ abstract class ChronosWake implements MachineEngine.Access, MachineEngine.Input 
     @Inject(method = "saveWithoutMetadata", at = @At("HEAD"))
     private void auramchronos$snapshot(CallbackInfoReturnable<CompoundTag> info) { MachineEngine.observe(this); }
 
-    @Inject(method = {"load", "setLevel", "setBlockState", "setRemoved", "clearRemoved", "setChanged()V"}, at = @At("HEAD"))
+    @Inject(method = "setChanged()V", at = @At("HEAD"))
+    private void auramchronos$dirty(CallbackInfo info) {
+        if (!MachineEngine.INSTALLED) return;
+        if (this instanceof VibrationSystem) MachineEngine.dirty(this);
+        else MachineEngine.change(this);
+    }
+
+    @Inject(method = {"load", "setLevel", "setBlockState", "setRemoved", "clearRemoved"}, at = @At("HEAD"))
     private void auramchronos$changed(CallbackInfo info) {
         if (MachineEngine.INSTALLED) MachineEngine.change(this);
     }

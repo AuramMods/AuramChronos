@@ -9,7 +9,8 @@ java.toolchain.languageVersion = JavaLanguageVersion.of(17)
 
 minecraft {
     mappings channel: 'official', version: minecraft_version
-    accessTransformer = file('src/smokeTest/resources/META-INF/accesstransformer.cfg')
+    accessTransformers file('src/main/resources/META-INF/accesstransformer.cfg'),
+            file('src/smokeTest/resources/META-INF/accesstransformer.cfg')
 }
 
 sourceSets {

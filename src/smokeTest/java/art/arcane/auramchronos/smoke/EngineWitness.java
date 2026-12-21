@@ -2,6 +2,7 @@ package art.arcane.auramchronos.smoke;
 
 import art.arcane.auramchronos.smoke.mixin.ChronosTickerAccess;
 import com.google.gson.Gson;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.level.block.entity.BlockEntity;
 
@@ -15,7 +16,7 @@ import java.util.Map;
 
 final class EngineWitness {
     private record Key(String type, String target, String operation) {}
-    private enum Mode { MODEL, BOUNDARY, MIXED, STORAGE }
+    private enum Mode { MODEL, BOUNDARY, MIXED, STORAGE, SCHEDULED }
     private record Evidence(Key key, String fixture, List<String> cases, Mode mode, String hostEffect, Counts original, Counts engine) {}
     static final class Counts {
         int observed, bound, bodies;
@@ -24,13 +25,17 @@ final class EngineWitness {
     }
     private final Map<Key, Evidence> records = new LinkedHashMap<>();
     private final Map<BlockEntity, Counts> observed = new IdentityHashMap<>();
+    private final Map<BlockPos, Counts> scheduled = new LinkedHashMap<>();
     private boolean enabled;
 
     void begin(boolean enabled) {
         this.enabled = enabled;
     }
 
-    void end() { observed.clear(); }
+    void end() {
+        observed.clear();
+        scheduled.clear();
+    }
 
     Counts watch(BlockEntity owner, Object fixture, String... cases) {
         return record(owner, fixture, Mode.MODEL, null, cases);
@@ -58,13 +63,29 @@ final class EngineWitness {
     }
 
     private Counts record(BlockEntity owner, Object fixture, Mode mode, String hostEffect, String... cases) {
+        var counts = evidence(owner, "server", fixture, mode, hostEffect, cases);
+        observed.put(owner, counts);
+        return counts;
+    }
+
+    void scheduled(BlockEntity owner, String operation, Object fixture, String... cases) {
+        scheduled.put(owner.getBlockPos(), evidence(owner, operation, fixture, Mode.SCHEDULED, null, cases));
+    }
+
+    void selected(BlockPos pos, boolean body) {
+        var counts = scheduled.get(pos);
+        if (counts == null) return;
+        if (body) counts.bodies++;
+        else counts.bound++;
+    }
+
+    private Counts evidence(BlockEntity owner, String operation, Object fixture, Mode mode, String hostEffect, String... cases) {
         var key = new Key(BuiltInRegistries.BLOCK_ENTITY_TYPE.getKey(owner.getType()).toString(),
-                BuiltInRegistries.BLOCK.getKey(owner.getBlockState().getBlock()).toString(), "server");
+                BuiltInRegistries.BLOCK.getKey(owner.getBlockState().getBlock()).toString(), operation);
         var row = records.computeIfAbsent(key, ignored -> new Evidence(key, fixture.getClass().getSimpleName(),
                 List.of(cases), mode, hostEffect, new Counts(), new Counts()));
         var counts = enabled ? row.engine : row.original;
         counts.observed++;
-        observed.put(owner, counts);
         return counts;
     }
 
@@ -83,6 +104,8 @@ final class EngineWitness {
     void write() throws IOException {
         for (var row : records.values()) {
             boolean valid = switch (row.mode) {
+                case SCHEDULED -> row.original.bound > 0 && row.original.bodies == row.original.bound
+                        && row.engine.bound == row.original.bound && row.engine.bodies == 0;
                 case STORAGE -> row.original.bound == 0 && row.engine.bound == 0 && row.original.bodies == 0 && row.engine.bodies == 0;
                 case MIXED -> row.original.bound > row.engine.bound && row.engine.bound > 0
                         && row.original.bodies > row.engine.bodies && row.engine.bodies > 0

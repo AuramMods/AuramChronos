@@ -9,6 +9,10 @@ import net.minecraft.world.level.block.BellBlock;
 import net.minecraft.world.level.block.BeehiveBlock;
 import net.minecraft.world.level.block.CeilingHangingSignBlock;
 import net.minecraft.world.level.block.ConduitBlock;
+import net.minecraft.world.level.block.CalibratedSculkSensorBlock;
+import net.minecraft.world.level.block.SculkCatalystBlock;
+import net.minecraft.world.level.block.SculkSensorBlock;
+import net.minecraft.world.level.block.SculkShriekerBlock;
 import net.minecraft.world.level.block.EndGatewayBlock;
 import net.minecraft.world.level.block.SignBlock;
 import net.minecraft.world.level.block.SpawnerBlock;
@@ -22,7 +26,8 @@ import org.spongepowered.asm.mixin.Mixin;
 
 @Mixin(value = {SignBlock.class, CeilingHangingSignBlock.class, WallHangingSignBlock.class, BellBlock.class,
         MovingPistonBlock.class, EndGatewayBlock.class, ConduitBlock.class, BeehiveBlock.class, BeaconBlock.class,
-        SpawnerBlock.class}, priority = 1100)
+        SpawnerBlock.class, SculkSensorBlock.class, CalibratedSculkSensorBlock.class, SculkCatalystBlock.class,
+        SculkShriekerBlock.class}, priority = 1100)
 abstract class ChronosTransientTickers {
     @WrapMethod(method = "getTicker")
     private <Live extends BlockEntity> BlockEntityTicker<Live> auramchronos$factory(Level world, BlockState state,
@@ -33,6 +38,7 @@ abstract class ChronosTransientTickers {
         return factory == SignBlock.class || factory == CeilingHangingSignBlock.class
                 || factory == WallHangingSignBlock.class || factory == BellBlock.class || factory == MovingPistonBlock.class
                 || factory == EndGatewayBlock.class || factory == ConduitBlock.class || factory == BeehiveBlock.class || factory == BeaconBlock.class
-                || factory == SpawnerBlock.class ? Inputs.adapt(ticker) : ticker;
+                || factory == SpawnerBlock.class || factory == SculkSensorBlock.class || factory == CalibratedSculkSensorBlock.class
+                || factory == SculkCatalystBlock.class || factory == SculkShriekerBlock.class ? Inputs.adapt(ticker) : ticker;
     }
 }

@@ -41,6 +41,7 @@ public final class EngineReplay {
     private final EngineHiveReplay hives = new EngineHiveReplay();
     private final EngineBeaconReplay beacon = new EngineBeaconReplay();
     private final EngineSpawnerReplay spawner = new EngineSpawnerReplay();
+    private final EngineSculkReplay sculk;
     private final EngineEventReplay events = new EngineEventReplay();
     private final EngineThermalReplay thermal = net.minecraftforge.fml.ModList.get().isLoaded("thermal_expansion") ? new EngineThermalReplay() : null;
     private final EngineKitchenReplay kitchen = net.minecraftforge.fml.ModList.get().isLoaded("farmersdelight") ? new EngineKitchenReplay() : null;
@@ -55,6 +56,7 @@ public final class EngineReplay {
     private boolean enabled;
 
     EngineReplay(ServerLevel world) {
+        sculk = new EngineSculkReplay(world);
         batches = new EngineBatchReplay(world);
         grid = net.minecraftforge.fml.ModList.get().isLoaded("ae2") ? new EngineGridReplay(world) : null;
         var area = new ChunkPos(BASE);
@@ -91,6 +93,16 @@ public final class EngineReplay {
     public static void effect(BlockEntity machine, String name) {
         var trial = ChronosLab.engine();
         if (trial != null) trial.witness.effect(machine, name);
+    }
+
+    public static void receipt(Object user) {
+        var trial = ChronosLab.engine();
+        if (trial != null && trial.started) trial.sculk.receipt(user, trial.witness);
+    }
+
+    public static void selected(ServerLevel world, BlockPos pos, boolean body) {
+        var trial = ChronosLab.engine();
+        if (trial != null && trial.started && world == world.getServer().overworld()) trial.witness.selected(pos, body);
     }
 
     public static void vapor(BlockPos pos, boolean active) {
@@ -146,7 +158,7 @@ public final class EngineReplay {
         var adjacent = EngineTransferReplay.EDGE.east();
         if (!world.shouldTickBlocksAt(adjacent) || !world.areEntitiesLoaded(ChunkPos.asLong(adjacent))) return;
         if (turn == 0) {
-            if (!batches.ready(world)) return;
+            if (!batches.ready(world) || !sculk.ready(world)) return;
             if (world.getGameTime() % 80 != 0) return;
             MachineEngine.enable(world, enabled);
             witness.begin(enabled);
@@ -186,6 +198,7 @@ public final class EngineReplay {
         hives.before(world, turn, witness);
         beacon.before(world, turn, witness);
         spawner.before(world, turn, witness);
+        sculk.before(world, turn, witness);
         events.before(world, turn, enabled);
         if (thermal != null) thermal.before(world, turn);
         if (kitchen != null) kitchen.before(world, turn);
@@ -231,6 +244,7 @@ public final class EngineReplay {
         hives.after(world, turn, enabled);
         beacon.after(turn, enabled);
         spawner.after(world, turn, enabled);
+        sculk.after(world, turn, enabled);
         events.after(world, turn, enabled);
         if (thermal != null) thermal.after(turn, enabled);
         if (kitchen != null) kitchen.after(turn, enabled);
@@ -253,7 +267,7 @@ public final class EngineReplay {
         String result = "engine=" + enabled + " bound=" + bound + " body=" + nativeCalls + " idle=" + idleVisits
                 + " heatVisits=" + heatVisits + " brewCanceled=" + cancellations
                 + lids.counts() + cooking.counts() + transfers.counts() + gateway.counts() + conduit.counts()
-                + hives.counts() + beacon.counts() + spawner.counts() + playback.counts() + transients.counts()
+                + hives.counts() + beacon.counts() + spawner.counts() + sculk.counts() + playback.counts() + transients.counts()
                 + (thermal == null ? "" : thermal.counts()) + (kitchen == null ? "" : kitchen.counts())
                 + (alias == null ? "" : alias.counts())
                 + (grid == null ? "" : grid.counts())
