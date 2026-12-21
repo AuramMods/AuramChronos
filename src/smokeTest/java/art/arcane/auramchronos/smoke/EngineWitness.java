@@ -9,6 +9,7 @@ import net.minecraft.world.level.block.entity.BlockEntity;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -16,7 +17,7 @@ import java.util.Map;
 
 final class EngineWitness {
     private record Key(String type, String target, String operation) {}
-    private enum Mode { MODEL, BOUNDARY, MIXED, STORAGE, SCHEDULED, MENU }
+    private enum Mode { MODEL, BOUNDARY, MIXED, STORAGE, SCHEDULED, MENU, EVENT }
     private record Evidence(Key key, String fixture, List<String> cases, Mode mode, String hostEffect, Counts original, Counts engine) {}
     static final class Counts {
         int observed, bound, bodies;
@@ -76,6 +77,12 @@ final class EngineWitness {
         scheduled.put(owner.getBlockPos(), evidence(owner, operation, fixture, Mode.SCHEDULED, null, cases));
     }
 
+    Counts event(BlockEntity owner, String operation, Object fixture, String... cases) {
+        var counts = evidence(owner, operation, fixture, Mode.EVENT, null, cases);
+        scheduled.put(owner.getBlockPos(), counts);
+        return counts;
+    }
+
     void selected(BlockPos pos, boolean body) {
         var counts = scheduled.get(pos);
         if (counts == null) return;
@@ -110,8 +117,11 @@ final class EngineWitness {
     }
 
     void write() throws IOException {
+        var invalid = new ArrayList<Evidence>();
         for (var row : records.values()) {
             boolean valid = switch (row.mode) {
+                case EVENT -> row.original.bodies > 0 && row.engine.bodies == 0 && row.original.bound == row.engine.bound
+                        && row.original.effects.equals(row.engine.effects);
                 case MENU -> !row.original.effects.isEmpty() && row.original.effects.equals(row.engine.effects);
                 case SCHEDULED -> row.original.bound > 0 && row.original.bodies == row.original.bound
                         && row.engine.bound == row.original.bound && row.engine.bodies == 0;
@@ -123,8 +133,9 @@ final class EngineWitness {
                         && row.engine.bodies == (row.mode == Mode.MODEL ? 0 : row.engine.count(row.hostEffect));
             };
             if (!valid || row.original.observed == 0 || row.original.observed != row.engine.observed)
-                throw new AssertionError("Missing native or engine ownership: " + new Gson().toJson(row));
+                invalid.add(row);
         }
+        if (!invalid.isEmpty()) throw new AssertionError("Missing native or engine ownership: " + new Gson().toJson(invalid));
         Files.writeString(Path.of("engine-witness.json"), new Gson().toJson(records.values()));
     }
 }

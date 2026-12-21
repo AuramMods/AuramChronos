@@ -5,6 +5,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.LecternBlock;
 import net.minecraft.world.level.block.SculkCatalystBlock;
 import net.minecraft.world.level.block.SculkSensorBlock;
 import net.minecraft.world.level.block.SculkShriekerBlock;
@@ -24,7 +25,7 @@ abstract class ChronosSelectionProbe {
     }
 }
 
-@Mixin({SculkSensorBlock.class, SculkCatalystBlock.class, SculkShriekerBlock.class})
+@Mixin({SculkSensorBlock.class, SculkCatalystBlock.class, SculkShriekerBlock.class, LecternBlock.class})
 abstract class ChronosScheduledProbe {
     @Inject(method = "tick", at = @At("HEAD"))
     private void chronosSmoke$body(BlockState state, ServerLevel world, BlockPos pos, RandomSource random, CallbackInfo info) {
