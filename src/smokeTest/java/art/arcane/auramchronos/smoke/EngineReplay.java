@@ -209,7 +209,7 @@ public final class EngineReplay {
         signals.before(world, turn, witness);
         selectedEvents.before(world, turn, witness);
         events.before(world, turn, enabled);
-        if (thermal != null) thermal.before(world, turn);
+        if (thermal != null) thermal.before(world, turn, witness);
         if (kitchen != null) kitchen.before(world, turn);
         if (alias != null) alias.before(world, turn, enabled);
         if (grid != null) grid.before(world, turn, enabled);

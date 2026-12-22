@@ -82,7 +82,11 @@ public final class Thermal {
 
     private static final class PortBinding implements Machines.Fields<Station, State, Event> {
         private final Class<Station> type;
-        @SuppressWarnings("unchecked") PortBinding(Class<? extends Station> type) { this.type = (Class<Station>) type; }
+        private final boolean localRecipe;
+        @SuppressWarnings("unchecked") PortBinding(Class<? extends Station> type, boolean localRecipe) {
+            this.type = (Class<Station>) type;
+            this.localRecipe = localRecipe;
+        }
         public Class<Station> type() { return type; }
         public Traits hooks() { return HOOKS; }
         public String reject(Station machine) {
@@ -154,6 +158,7 @@ public final class Thermal {
             if (machine.auramchronos$active() || !machine.redstoneControl().getState()) return;
             if (machine.transferControl().getTransferIn() || machine.transferControl().getTransferOut())
                 pulses.get().transport.watch(handle);
+            if (localRecipe && Utils.timeCheckQuarter()) return;
             if (machine.getEnergyStorage().getEnergyStored() < machine.auramchronos$rate()) return;
             var items = (ManagedItemInv) machine.getItemInv();
             if (items.getInputSlots().stream().anyMatch(slot -> !slot.isEmpty())
@@ -169,7 +174,7 @@ public final class Thermal {
             try {
                 var type = Class.forName(name, false, Thermal.class.getClassLoader()).asSubclass(Station.class);
                 machines.register(SCHEMA, Machines.block("thermal:machine_" + variant.toLowerCase(Locale.ROOT)),
-                        Machines.Source.ADAPTED, family, new PortBinding(type));
+                        Machines.Source.ADAPTED, family, new PortBinding(type, variant.equals("Press")));
             } catch (ClassNotFoundException | ClassCastException missing) {
                 com.mojang.logging.LogUtils.getLogger().warn("No Thermal binding for {}", name, missing);
             }
