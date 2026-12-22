@@ -151,6 +151,7 @@ public final class MachineEngine extends EventOrder<TickingBlockEntity> {
         if (session.enabled) Chronos.configure(server, null, null, null, null);
         if (enabled) session.disabled.remove(name);
         else session.disabled.add(name);
+        session.network.handoff();
         return true;
     }
 
@@ -183,7 +184,6 @@ public final class MachineEngine extends EventOrder<TickingBlockEntity> {
         }
         var session = servers.get(serverLevel.getServer());
         if (session == null || original == null && !session.authored) return original;
-        var engine = engine(level);
         var key = Machines.block(BuiltInRegistries.BLOCK.getKey(entity.getBlockState().getBlock()).toString());
         var port = session.catalog.ports().get(key);
         var source = original == null ? Machines.Source.AUTHORED : Machines.Source.ADAPTED;
@@ -198,7 +198,8 @@ public final class MachineEngine extends EventOrder<TickingBlockEntity> {
                 if (original != null) original.tick(world, pos, state, target);
                 return;
             }
-            if (engine != null && engine.transition(current, target, pos, state)) return;
+            var currentEngine = engine(world);
+            if (currentEngine != null && currentEngine.transition(current, target, pos, state)) return;
             change(target);
             if (original != null) original.tick(world, pos, state, target);
             else current.transition(target);
@@ -372,10 +373,15 @@ public final class MachineEngine extends EventOrder<TickingBlockEntity> {
     }
 
     public static MachineNetwork network(Level world) {
+        return network(world, null);
+    }
+
+    static MachineNetwork network(Level world, Operations.Key service) {
         var engine = engine(world);
         if (engine == null || !engine.world.getServer().isSameThread()) return null;
         var session = engine.session();
-        return session == null || !session.enabled ? null : session.network;
+        if (session == null || !session.enabled) return null;
+        return service == null || session.allows(session.catalog.ports().get(service)) ? session.network : null;
     }
 
     public static MachineNetwork.Route route(BlockEntity face) {

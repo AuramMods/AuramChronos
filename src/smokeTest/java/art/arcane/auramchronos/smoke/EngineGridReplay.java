@@ -1,6 +1,8 @@
 package art.arcane.auramchronos.smoke;
 
 import appeng.blockentity.misc.ChargerBlockEntity;
+import appeng.api.config.Actionable;
+import appeng.api.implementations.items.IAEItemPowerStorage;
 import appeng.blockentity.qnb.QuantumBridgeBlockEntity;
 import art.arcane.auramchronos.MachineEngine;
 import net.minecraft.core.BlockPos;
@@ -24,6 +26,10 @@ final class EngineGridReplay {
     private QuantumBridgeBlockEntity near, far;
     private ChargerBlockEntity charger;
     private ItemStack pair;
+    private ItemStack cell;
+    private IAEItemPowerStorage store;
+    private double interrupted;
+    private final EngineBusReplay buses;
     private int visits, connected;
 
     EngineGridReplay(ServerLevel world) {
@@ -31,15 +37,16 @@ final class EngineGridReplay {
         var area = new ChunkPos(CENTER);
         nether.setChunkForced(area.x, area.z, true);
         nether.getChunkAt(CENTER);
+        buses = new EngineBusReplay(nether, CENTER);
     }
 
     boolean ready() {
         nether.resetEmptyTime();
-        return nether.shouldTickBlocksAt(CENTER) && nether.areEntitiesLoaded(ChunkPos.asLong(CENTER));
+        return nether.shouldTickBlocksAt(CENTER) && nether.areEntitiesLoaded(ChunkPos.asLong(CENTER)) && buses.ready();
     }
 
     void visit(BlockEntity machine) { if (bridges.contains(machine)) visits++; }
-    String counts() { return " quantum=" + visits + " connected=" + connected; }
+    String counts() { return " quantum=" + visits + " connected=" + connected + " charged=" + store.getAECurrentPower(cell) + buses.counts(); }
 
     private static BlockEntity place(ServerLevel world, BlockPos pos, String id) {
         var block = BuiltInRegistries.BLOCK.get(new ResourceLocation("ae2", id));
@@ -59,14 +66,20 @@ final class EngineGridReplay {
         return center;
     }
 
-    void before(ServerLevel world, int turn, boolean enabled) {
+    void before(ServerLevel world, int turn, boolean enabled, EngineWitness witness) {
         if (turn == 1) {
             visits = connected = 0;
             bridges.clear();
+            buses.clear(world);
             near = ring(world);
             far = ring(nether);
             place(world, CENTER.west(2), "creative_energy_cell");
             charger = (ChargerBlockEntity) place(nether, CENTER.east(2), "charger");
+            witness.service(charger, "ae2:charger", "charge", this, "full idle", "item removed", "power loss", "charged cell");
+            cell = new ItemStack(BuiltInRegistries.ITEM.get(new ResourceLocation("ae2", "energy_cell")));
+            store = (IAEItemPowerStorage) cell.getItem();
+            store.injectAEPower(cell, store.getAEMaxPower(cell) - 80000, Actionable.MODULATE);
+            buses.place(world, witness);
             pair = new ItemStack(BuiltInRegistries.ITEM.get(new ResourceLocation("ae2", "quantum_entangled_singularity")));
             QuantumBridgeBlockEntity.assignFrequency(pair);
         }
@@ -75,6 +88,14 @@ final class EngineGridReplay {
             near.getInternalInventory().setItemDirect(0, pair.copy());
         }
         if (turn == 30 || turn == 245) far.getInternalInventory().setItemDirect(0, pair.copy());
+        if (turn == 111 || turn == 215) charger.getInternalInventory().setItemDirect(0, cell);
+        if (turn == 153) {
+            interrupted = store.getAECurrentPower(cell);
+            if (interrupted <= store.getAEMaxPower(cell) - 80000 || interrupted >= store.getAEMaxPower(cell))
+                throw new AssertionError("Charger failed to accrue partial energy: " + interrupted);
+            charger.getInternalInventory().setItemDirect(0, ItemStack.EMPTY);
+        }
+        buses.before(turn, witness);
         if (turn == 170) {
             var network = MachineEngine.network(world);
             var old = enabled ? network.group(near) : null;
@@ -105,7 +126,11 @@ final class EngineGridReplay {
         boolean joined = first != null && first == second;
         if (joined) connected++;
         var row = near.isFormed() + ":" + far.isFormed() + ":" + joined + ":" + near.isPowered() + ":"
-                + far.isPowered() + ":" + charger.getInternalCurrentPower();
+                + far.isPowered() + ":" + charger.getInternalCurrentPower() + ":" + store.getAECurrentPower(cell)
+                + ":" + charger.getInternalInventory().getStackInSlot(0).isEmpty() + ":" + charger.isWorking();
+        if (turn == 235 && store.getAECurrentPower(cell) != interrupted || turn == 404 && store.getAECurrentPower(cell) != store.getAEMaxPower(cell))
+            throw new AssertionError("Charging while isolated or incomplete: " + row);
+        buses.after(turn, enabled, joined);
         if (!enabled) reference.add(row);
         else if (!reference.get(turn - 1).equals(row)) throw new AssertionError("grid at " + turn + ": " + reference.get(turn - 1) + " vs " + row);
         if ((turn == 150 || turn == 235 || turn == 400) && (joined != (turn != 235) || joined != (charger.getInternalCurrentPower() > 0)))

@@ -12,9 +12,10 @@ Use AuramCore 1.0.426 or newer in the pack. Older Core builds contain duplicate 
 
 ```sh
 ./gradlew clean build --no-daemon
-jar="$PWD/build/libs/AuramChronos-1.0.1.jar"
+jar="$PWD/build/libs/AuramChronos-$(sed -n 's/^mod_version=//p' gradle.properties).jar"
 java -cp "$jar" examples/Press.java
 java -cp "$jar" examples/Relay.java
+java -cp "$jar" examples/Bus.java
 cd /path/to/Auram
 python3 scripts/chronos.py "$jar" --demo
 ```
@@ -22,7 +23,7 @@ python3 scripts/chronos.py "$jar" --demo
 The demo uses Python 3.11+, Java 17, the pack's Forge libraries, and the matching
 `-smoke-test.jar`. It runs the same inputs with the engine off and on, restarts a
 copy of the saved world with the engine disabled, and prints the paths to the
-`engine.html` inspector and `vanilla.json` operation ledger. See the
+`engine.html` inspector, `vanilla.json` and the all-mod `operations.json` ledger. See the
 [lab guide](https://github.com/AuramMods/Auram/blob/main/docs/CHRONOS_LAB.md)
 for prerequisites, client checks and how to read the report. The
 [coverage matrix](ENGINE.md) records tested families and where they still call the host.
@@ -99,6 +100,14 @@ For an operation selected by a neighbor, menu or scheduled tick, see the
 at the selected point. Run the original operation only if dispatch returns
 false. The standalone example calls the resolved port directly. No clock is
 installed, even when a duplicate notification produces no effect.
+
+For a shared service, keep the host clock. [Bus.java](examples/Bus.java) uses
+`Networks.Seat`, `PartPlan` and `Slots` to reuse a sparse selection until the
+part, node, controller, configuration or generation changes. `BusPlans` uses
+this pattern inside AE2's existing requests. No plan grants access to items,
+reserves energy or commits a transfer. Disable `grid-automation` to use native
+filter traversal, `grid-charge` for the charger or `thermal-process` for
+metered processors. The engine remains off unless explicitly enabled.
 
 `VanillaMachines`, `Thermal`, `Kitchen`, `Entangled`, `Quantum` and `EntityModels`
 are production bindings. `NoTicker` is a Forge fixture, not counted as coverage.

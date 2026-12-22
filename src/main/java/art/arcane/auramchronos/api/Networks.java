@@ -21,6 +21,49 @@ public final class Networks {
     public static Key serviceKey(String block) { return new Key(Kind.SERVICE, block, "membership"); }
 
     public record Attachment(Object controller, BlockEntity peer) {}
+
+    public record Slots(int limit, long occupied) {
+        public Slots {
+            if (limit < 0 || limit > Long.SIZE) throw new IllegalArgumentException("Unsupported slot count");
+        }
+        public int next(int cursor) {
+            return cursor >= limit ? limit : Math.min(limit, Long.numberOfTrailingZeros(occupied & (-1L << cursor)));
+        }
+    }
+
+    public record Seat(Object host, Object side, Object part, Object node, Object controller, Object configuration,
+                       long session, long generation, long revision) {
+        public Seat {
+            java.util.Objects.requireNonNull(host);
+            java.util.Objects.requireNonNull(side);
+            java.util.Objects.requireNonNull(part);
+            java.util.Objects.requireNonNull(node);
+            java.util.Objects.requireNonNull(controller);
+            java.util.Objects.requireNonNull(configuration);
+        }
+
+        public boolean current(Seat other) {
+            return other != null && host == other.host && side == other.side && part == other.part && node == other.node
+                    && controller == other.controller && configuration == other.configuration
+                    && session == other.session && generation == other.generation
+                    && revision == other.revision;
+        }
+    }
+
+    public static final class PartPlan<Plan> {
+        private Seat seat;
+        private Plan plan;
+
+        public boolean installed() { return plan != null; }
+        public Plan lookup(Seat current) { return seat != null && seat.current(current) ? plan : null; }
+        public void install(Seat current, Plan result) {
+            java.util.Objects.requireNonNull(current);
+            java.util.Objects.requireNonNull(result);
+            seat = current;
+            plan = result;
+        }
+        public void invalidate() { seat = null; plan = null; }
+    }
     private static final Family<Attachment, Attachment> SERVICE = new Family<>("shared-service", Attachment.class,
             Attachment.class, new Traits(Clock.ELIGIBLE_CALL, Set.of(new Port("manager", Direction.BOTH, Scope.NETWORK)),
             Set.of("membership", "controller"), Set.of(), Set.of(Wake.RELINK, Wake.REMOVE, Wake.INPUT),

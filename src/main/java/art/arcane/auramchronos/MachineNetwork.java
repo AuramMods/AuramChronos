@@ -25,6 +25,9 @@ public final class MachineNetwork {
     private static final AtomicLong sessions = new AtomicLong();
     private static final int LIMIT = 1024;
     private final long session = sessions.incrementAndGet();
+    private long planSession = session;
+    void handoff() { planSession = sessions.incrementAndGet(); }
+    long planSession() { return planSession; }
     private final Topology graph = new Topology();
     private final IdentityHashMap<BlockEntity, Member> live = new IdentityHashMap<>();
     private final Map<Endpoint, Member> members = new HashMap<>();

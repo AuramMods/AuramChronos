@@ -17,7 +17,7 @@ import java.util.Map;
 
 final class EngineWitness {
     private record Key(String type, String target, String operation) {}
-    private enum Mode { MODEL, BOUNDARY, MIXED, STORAGE, SCHEDULED, MENU, EVENT }
+    private enum Mode { MODEL, BOUNDARY, MIXED, STORAGE, SCHEDULED, MENU, EVENT, SERVICE }
     private record Evidence(Key key, String fixture, List<String> cases, Mode mode, String hostEffect, Counts original, Counts engine) {}
     static final class Counts {
         int observed, bound, bodies;
@@ -26,6 +26,7 @@ final class EngineWitness {
     }
     private final Map<Key, Evidence> records = new LinkedHashMap<>();
     private final Map<BlockEntity, Counts> observed = new IdentityHashMap<>();
+    private final Map<Object, Counts> services = new IdentityHashMap<>();
     private final Map<BlockPos, Counts> scheduled = new LinkedHashMap<>();
     private boolean enabled;
 
@@ -35,7 +36,25 @@ final class EngineWitness {
 
     void end() {
         observed.clear();
+        services.clear();
         scheduled.clear();
+    }
+
+    Counts service(Object owner, String target, String operation, Object fixture, String... cases) {
+        var key = new Key(owner.getClass().getName(), target, operation);
+        var counts = evidence(key, fixture, Mode.SERVICE, null, cases);
+        services.put(owner, counts);
+        return counts;
+    }
+
+    void service(Object owner, String action) {
+        var counts = services.get(owner);
+        if (counts == null) return;
+        switch (action) {
+            case "request" -> counts.bound++;
+            case "body" -> counts.bodies++;
+            default -> counts.effects.merge(action, 1, Integer::sum);
+        }
     }
 
     Counts watch(BlockEntity owner, Object fixture, String... cases) {
@@ -120,6 +139,10 @@ final class EngineWitness {
         var invalid = new ArrayList<Evidence>();
         for (var row : records.values()) {
             boolean valid = switch (row.mode) {
+                case SERVICE -> row.original.bound > 0 && row.original.bound == row.engine.bound
+                        && row.original.bodies > row.engine.bodies && row.original.count("worked") > 0
+                        && (row.key.operation.equals("charge") || row.original.count("commit") > 0)
+                        && row.original.effects.equals(row.engine.effects);
                 case EVENT -> row.original.bodies > 0 && row.engine.bodies == 0 && row.original.bound == row.engine.bound
                         && row.original.effects.equals(row.engine.effects);
                 case MENU -> !row.original.effects.isEmpty() && row.original.effects.equals(row.engine.effects);

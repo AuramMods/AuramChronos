@@ -1,11 +1,27 @@
 package art.arcane.auramchronos;
 
 import art.arcane.auramchronos.api.Buffered;
+import art.arcane.auramchronos.api.Interval;
 import org.junit.Test;
 
 import static org.junit.Assert.*;
 
 public class BufferedTest {
+    @Test public void aRateChangeOnlyAffectsWorkAfterTheObservation() {
+        var debits = new java.util.ArrayList<Integer>();
+        var first = (Interval.Running) new Buffered(1600, 20, 321).untilBoundary(debits::add);
+        assertEquals(16, first.deadline());
+        first.advance().apply(0, 3);
+        first.advance().apply(3, 8);
+        var faster = (Interval.Running) new Buffered(1440, 80, 161).untilBoundary(debits::add);
+        assertEquals(2, faster.deadline());
+        faster.advance().apply(0, 1);
+        assertEquals(java.util.List.of(60, 100, 80), debits);
+        assertThrows(IllegalArgumentException.class, () -> faster.advance().apply(1, 2));
+        assertEquals(Interval.Rest.NEXT_TURN, new Buffered(1360, 80, 81).untilBoundary(debits::add));
+        assertEquals(Thermal.Event.EXHAUST, Thermal.event(new Thermal.State(true, true, true, true, new Buffered(1360, 80, 81))));
+    }
+
     @Test public void reservationsEndBeforeStarvationOrFinalEffect() {
         var run = new Buffered(101, 10, 100);
         assertEquals(10, run.boundary());

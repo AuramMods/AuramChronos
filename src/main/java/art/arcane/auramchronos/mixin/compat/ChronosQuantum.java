@@ -5,6 +5,7 @@ import appeng.api.networking.ticking.TickRateModulation;
 import appeng.blockentity.misc.ChargerBlockEntity;
 import appeng.blockentity.qnb.QuantumBridgeBlockEntity;
 import appeng.me.service.helpers.TickTracker;
+import art.arcane.auramchronos.BusPlans;
 import art.arcane.auramchronos.MachineEngine;
 import art.arcane.auramchronos.Quantum;
 import art.arcane.auramchronos.api.Inputs;
@@ -15,6 +16,7 @@ import net.minecraft.world.level.block.entity.BlockEntityTicker;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Pseudo;
 import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
@@ -59,10 +61,14 @@ abstract class ChronosQuantumCluster {
 
 @Pseudo
 @Mixin(targets = "appeng.me.service.TickManagerService", remap = false)
-abstract class ChronosGridService {
+abstract class ChronosGridService implements BusPlans.Controller {
+    @Unique private long auramchronos$generation;
+    @Override public long auramchronos$generation() { return auramchronos$generation; }
+
     @Inject(method = "addNode", at = @At("RETURN"))
     private void auramchronos$join(IGridNode node, CompoundTag tag, CallbackInfo callback) {
         if (!MachineEngine.INSTALLED) return;
+        auramchronos$generation++;
         var owner = Quantum.actor(node);
         if (owner != null) Networks.refresh(owner);
     }
@@ -70,6 +76,8 @@ abstract class ChronosGridService {
     @Inject(method = "removeNode", at = @At("HEAD"))
     private void auramchronos$leave(IGridNode node, CallbackInfo callback) {
         if (!MachineEngine.INSTALLED) return;
+        auramchronos$generation++;
+        if (node.getOwner() instanceof BusPlans.Part part) part.auramchronos$plans().invalidate();
         var owner = Quantum.actor(node);
         if (owner != null) Networks.detach(owner);
     }

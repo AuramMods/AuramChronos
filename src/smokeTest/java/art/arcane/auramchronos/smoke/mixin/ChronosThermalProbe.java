@@ -1,9 +1,12 @@
 package art.arcane.auramchronos.smoke.mixin;
 
 import art.arcane.auramchronos.smoke.EngineReplay;
+import art.arcane.auramchronos.smoke.EngineThermalReplay;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Pseudo;
+import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
@@ -23,4 +26,15 @@ abstract class ChronosThermalProbe {
 
     @Inject(method = "processFinish", at = @At("HEAD"))
     private void chronosSmoke$finished(CallbackInfo info) { EngineReplay.effect((BlockEntity) (Object) this, "finish"); }
+
+    @Inject(method = "resolveOutputs", at = @At(value = "FIELD", target = "Lcofh/lib/util/helpers/MathHelper;RANDOM:Lnet/minecraft/util/RandomSource;"))
+    private void chronosSmoke$roll(CallbackInfo info) { EngineReplay.effect((BlockEntity) (Object) this, "roll"); }
+}
+
+@Pseudo
+@Mixin(targets = "cofh.thermal.lib.common.block.entity.AugmentableBlockEntity", remap = false)
+abstract class ChronosAugmentProbe implements EngineThermalReplay.Upgrade {
+    @Shadow protected abstract boolean attemptAugmentInstall(ItemStack stack);
+
+    @Override public boolean chronosSmoke$install(ItemStack stack) { return attemptAugmentInstall(stack); }
 }

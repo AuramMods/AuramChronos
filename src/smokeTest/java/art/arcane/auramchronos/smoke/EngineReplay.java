@@ -142,6 +142,11 @@ public final class EngineReplay {
         if (machine == trial.heated && !body) trial.heatVisits++;
     }
 
+    public static void service(Object owner, String action) {
+        var trial = ChronosLab.engine();
+        if (trial != null && trial.started) trial.witness.service(owner, action);
+    }
+
     private BrewingStandBlockEntity place(ServerLevel world, BlockPos pos, boolean filled) {
         world.setBlockAndUpdate(pos, Blocks.AIR.defaultBlockState());
         world.setBlockAndUpdate(pos.below(), Blocks.STONE.defaultBlockState());
@@ -212,7 +217,7 @@ public final class EngineReplay {
         if (thermal != null) thermal.before(world, turn, witness);
         if (kitchen != null) kitchen.before(world, turn);
         if (alias != null) alias.before(world, turn, enabled);
-        if (grid != null) grid.before(world, turn, enabled);
+        if (grid != null) grid.before(world, turn, enabled, witness);
         lids.before(world, turn, witness);
         if (turn == 101) interrupted.getItem(3).shrink(1);
         if (turn == 150) interrupted.setItem(3, new ItemStack(Items.NETHER_WART));

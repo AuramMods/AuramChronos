@@ -43,7 +43,9 @@ public final class ChronosClient {
         if (request == null || request == EngineLifecycle.menuObserved || player == null || client.level == null || client.gameMode == null) return;
         var pos = request.pos();
         if (requested != request) {
-            var block = pos.equals(EngineLifecycle.OVEN) ? Blocks.FURNACE : pos.equals(EngineLifecycle.DESK) ? Blocks.LECTERN : Blocks.CRAFTING_TABLE;
+            var block = pos.equals(EngineLifecycle.OVEN) ? Blocks.FURNACE : pos.equals(EngineLifecycle.DESK) ? Blocks.LECTERN
+                    : pos.equals(EngineLifecycle.CENTRIFUGE) ? net.minecraft.core.registries.BuiltInRegistries.BLOCK.get(
+                    new net.minecraft.resources.ResourceLocation("thermal", "machine_centrifuge")) : Blocks.CRAFTING_TABLE;
             if (!client.level.getBlockState(pos).is(block) || !client.level.getBlockState(EngineLifecycle.STAND.below()).is(Blocks.STONE)) return;
             if (pos.equals(EngineLifecycle.OVEN)) EngineLifecycle.platformReady = request;
             if (!pos.closerToCenterThan(player.position(), 4)) return;
@@ -87,6 +89,10 @@ public final class ChronosClient {
             if (menu.getSlot(0).hasItem() || menu.getSlot(1).hasItem() || menu.getSlot(4).hasItem()) return;
             if (player.getInventory().countItem(Items.STICK) != expectedSticks) return;
             System.out.println("Chronos client crafting " + request + " sticks=" + player.getInventory().countItem(Items.STICK));
+        } else if (pos.equals(EngineLifecycle.CENTRIFUGE) && player.containerMenu != player.inventoryMenu) {
+            var menu = player.containerMenu;
+            if (menu.slots.stream().noneMatch(slot -> slot.container != player.getInventory() && slot.getItem().is(Items.ALLIUM))) return;
+            System.out.println("Chronos client centrifuge " + request + " synchronized " + menu.getClass().getName());
         } else return;
         player.closeContainer();
         EngineLifecycle.menuObserved = request;

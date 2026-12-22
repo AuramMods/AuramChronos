@@ -28,6 +28,7 @@ import java.util.concurrent.CompletableFuture;
 
 final class EngineLifecycle {
     static final BlockPos OVEN = new BlockPos(329, 226, 8);
+    static final BlockPos CENTRIFUGE = OVEN.west(2);
     static final BlockPos DESK = OVEN.west(), TABLE = OVEN.east(), STAND = OVEN.south(2);
     record Request(int round, BlockPos pos) {}
     static volatile Request menuRequest, menuObserved, recipeReady, platformReady;
@@ -40,11 +41,16 @@ final class EngineLifecycle {
     private CompletableFuture<Void> reload;
     private CompletableFuture<Optional<CompoundTag>> stored;
     private CompoundTag expected;
-    private long generation;
+    private long generation, reloadStart;
     private int step;
     private int sticksBefore, sticksExpected;
     private long pulsesBefore;
     private boolean sawPower, positioned;
+    private final EngineModLifecycle factory = factory(CENTRIFUGE);
+
+    static EngineModLifecycle factory(BlockPos pos) {
+        return ModList.get().isLoaded("thermal_expansion") && ModList.get().isLoaded("ae2") ? new EngineModLifecycle(pos) : null;
+    }
 
     EngineLifecycle(ServerLevel world) throws IOException {
         var server = world.getServer();
@@ -60,6 +66,7 @@ final class EngineLifecycle {
             expected = NbtIo.read(Path.of(System.getProperty("lab.verifyEngine")).toFile());
             var actual = checkpoint(world);
             for (var name : expected.getAllKeys()) {
+                if (name.equals("export")) continue;
                 var saved = expected.getCompound(name);
                 var pos = BlockEntity.getPosFromTag(saved);
                 var host = BlockEntity.loadStatic(pos, world.getBlockState(pos), saved.copy());
@@ -92,13 +99,14 @@ final class EngineLifecycle {
         }
     }
 
-    private static CompoundTag checkpoint(ServerLevel world) {
+    private CompoundTag checkpoint(ServerLevel world) {
         var tag = new CompoundTag();
         tag.put("oven", world.getBlockEntity(OVEN).saveWithFullMetadata());
         tag.put("playback", world.getBlockEntity(EnginePlaybackReplay.POS).saveWithFullMetadata());
         tag.put("brewing", world.getBlockEntity(new BlockPos(325, 225, 8)).saveWithFullMetadata());
         if (ModList.get().isLoaded("thermal_expansion"))
             tag.put("thermal", world.getBlockEntity(new BlockPos(320, 232, 3)).saveWithFullMetadata());
+        if (factory != null) factory.checkpoint(world, tag);
         return tag;
     }
 
@@ -162,6 +170,10 @@ final class EngineLifecycle {
         } else {
             if (sticksExpected == 0 || player.getInventory().countItem(Items.STICK) != sticksBefore + sticksExpected)
                 throw new AssertionError("server did not receive exactly one craft");
+            if (factory != null && request.pos.equals(TABLE)) {
+                menuRequest = new Request(round, CENTRIFUGE);
+                return false;
+            }
             return true;
         }
         return false;
@@ -183,6 +195,7 @@ final class EngineLifecycle {
                 int current = world.getBlockEntity(OVEN).saveWithoutMetadata().getInt("CookTime");
                 if (current == 40) return;
                 if (current != 41) throw new AssertionError("Host did not resume saved progress: " + current);
+                if (factory != null) factory.restarted(world, expected);
                 NoTicker.verifyInline();
                 step++;
             }
@@ -200,22 +213,28 @@ final class EngineLifecycle {
             if (!reload.isDone()) return;
             reload.getNow(null);
             if (MachineEngine.status(world).get("generation") <= generation) throw new AssertionError("Missing reload generation");
+            if (factory != null) factory.reloaded(world, world.getGameTime() - reloadStart);
             reload = null;
             step = 0;
         }
         if (step == 0) {
             place(world);
+            if (factory != null) factory.place(world);
             if (integrated) {
                 world.setBlockAndUpdate(STAND.below(), Blocks.STONE.defaultBlockState());
                 position(world, world.players().get(0));
             }
         }
         var oven = (AbstractFurnaceBlockEntity) world.getBlockEntity(OVEN);
-        if (!integrated && generation == 0 && step == 6) {
+        if (factory != null) factory.handoff(world, step);
+        if (!integrated && generation == 0 && step == (factory == null ? 6 : 15)) {
             generation = MachineEngine.status(world).get("generation");
+            reloadStart = world.getGameTime();
             reload = server.reloadResources(server.getPackRepository().getSelectedIds());
             return;
         }
+        if (factory != null && (step == 2 || step == 5)) ChronosLab.commands(server,
+                "family thermal-process " + (step == 5), "family grid-automation " + (step == 5), "family grid-charge " + (step == 5));
         if (step == 2) ChronosLab.commands(server, "inspect 20 0", "workers 0", "family smelting false");
         if (step == 5) ChronosLab.commands(server, "family smelting true", "workers 1");
         if (step == 9) ChronosLab.commands(server, "workers 3", "off");

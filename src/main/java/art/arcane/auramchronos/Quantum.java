@@ -27,6 +27,7 @@ public final class Quantum implements Machines.Fields<QuantumBridgeBlockEntity, 
     public interface Charger { void auramchronos$charge(int elapsed); }
 
     static void register(Machines machines) {
+        BusPlans.register(machines);
         var bridge = new Family<>("quantum", Boolean.class, Boolean.class, TRAITS, pending -> pending);
         for (var id : new String[]{"ae2:quantum_link", "ae2:quantum_ring"}) {
             machines.register(SCHEMA, Machines.block(id), Machines.Source.ADAPTED, bridge, new Quantum());

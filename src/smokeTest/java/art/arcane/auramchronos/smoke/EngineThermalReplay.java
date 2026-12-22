@@ -1,6 +1,7 @@
 package art.arcane.auramchronos.smoke;
 
 import art.arcane.auramchronos.Thermal;
+import cofh.lib.util.helpers.MathHelper;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -18,10 +19,13 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 
-final class EngineThermalReplay {
+public final class EngineThermalReplay {
+    public interface Upgrade { boolean chronosSmoke$install(ItemStack stack); }
     private static final List<String> TYPES = List.of("furnace", "crucible", "bottler", "brewer", "centrifuge", "chiller",
             "crystallizer", "insolator", "press", "pulverizer", "pyrolyzer", "refinery", "sawmill", "smelter");
     private final List<BlockEntity> machines = new ArrayList<>();
+    private final EngineThermalMatrix matrix = new EngineThermalMatrix();
+    private final EngineThermalLine line = new EngineThermalLine();
     private final List<String> reference = new ArrayList<>();
     private final int[] visits = new int[TYPES.size()];
     private Thermal.Station oven, melt, press;
@@ -38,6 +42,7 @@ final class EngineThermalReplay {
     }
 
     private void place(ServerLevel world, EngineWitness witness) {
+        MathHelper.RANDOM.setSeed(37083L);
         machines.clear();
         for (String type : TYPES) {
             var pos = new BlockPos(320 + machines.size(), 232, 3);
@@ -55,6 +60,7 @@ final class EngineThermalReplay {
         pressing = witness.watch((BlockEntity) press, this, "idle", "blocked packing die", "partial FE stall", "refill", "bricks");
         witness.watch((BlockEntity) oven, this, "FE stall", "simulated and committed refill", "iron ingot");
         witness.watch((BlockEntity) melt, this, "snowballs", "375 mB water");
+        matrix.attach(TYPES, machines, witness);
         oven.getSlot(0).setItemStack(new ItemStack(Items.IRON_ORE));
         melt.getSlot(0).setItemStack(new ItemStack(Items.SNOWBALL, 3));
         melt.getEnergyStorage().setEnergyStored(5000);
@@ -65,6 +71,8 @@ final class EngineThermalReplay {
 
     void before(ServerLevel world, int turn, EngineWitness witness) {
         if (turn == 1) place(world, witness);
+        matrix.before(turn);
+        line.before(world, turn);
         int cost = press.auramchronos$rate();
         if (turn == 12) {
             press.getSlot(0).setItemStack(new ItemStack(Items.BRICK, 4));
@@ -98,6 +106,8 @@ final class EngineThermalReplay {
     }
 
     void after(int turn, boolean enabled) {
+        matrix.after(turn, enabled);
+        line.after(turn, enabled);
         if (start == 0 && oven.auramchronos$active()) start = turn;
         if (turn >= 60 && resumed == 0 && oven.auramchronos$active()) resumed = turn;
         if (resumed > 0 && turn == resumed + 3 && cable.receiveEnergy(4 * rate, true) != 4 * rate)

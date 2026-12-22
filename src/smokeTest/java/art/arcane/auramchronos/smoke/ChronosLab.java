@@ -200,8 +200,11 @@ public final class ChronosLab {
         var mods = net.minecraftforge.fml.ModList.get().getMods();
         var artifacts = new java.util.LinkedHashMap<String, Object>();
         artifacts.put("loaded", mods.size());
-        var expectedMods = Boolean.getBoolean("lab.standalone") ? List.of("auramchronos", "auramchronos_smoke")
-                : List.of("auram", "auramchronos", "auramchronos_smoke");
+        var expectedMods = new ArrayList<>(List.of("auramchronos", "auramchronos_smoke"));
+        if (!Boolean.getBoolean("lab.standalone")) expectedMods.add("auram");
+        for (String id : List.of("ae2", "thermal_expansion")) {
+            if (net.minecraftforge.fml.ModList.get().isLoaded(id)) expectedMods.add(id);
+        }
         for (String id : expectedMods) {
             var matches = mods.stream().filter(mod -> mod.getModId().equals(id)).toList();
             if (matches.size() != 1) throw new AssertionError(id + " loaded " + matches.size() + " times");
