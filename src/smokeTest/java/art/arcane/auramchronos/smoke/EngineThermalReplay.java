@@ -20,6 +20,11 @@ import java.util.Arrays;
 import java.util.List;
 
 public final class EngineThermalReplay {
+    public interface Ticks {
+        int chronosSmoke$nativeTicks();
+        int chronosSmoke$updates();
+    }
+
     public interface Upgrade { boolean chronosSmoke$install(ItemStack stack); }
     private static final List<String> TYPES = List.of("furnace", "crucible", "bottler", "brewer", "centrifuge", "chiller",
             "crystallizer", "insolator", "press", "pulverizer", "pyrolyzer", "refinery", "sawmill", "smelter");

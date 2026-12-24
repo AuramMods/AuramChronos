@@ -24,6 +24,7 @@ final class EngineModLifecycle {
     private BlockEntity original;
     private ExportBusPart bus;
     private int previousEnergy, unloadedEnergy;
+    private int previousTicks, previousUpdates;
 
     EngineModLifecycle(BlockPos processor) {
         this.processor = processor;
@@ -84,15 +85,19 @@ final class EngineModLifecycle {
         if (step > 0 && step <= 40 && (previousEnergy - stored != (station.auramchronos$active() ? station.auramchronos$rate() : 0)
                 || step > 10 && stored == 16000)) throw new AssertionError("Handoff " + step + ": " + previousEnergy + " -> " + stored);
         previousEnergy = stored;
-        if (step == 3 || step == 8 || step == 10 || step == 15) {
-            boolean enabled = step == 8 || step == 15;
-            var currentBus = restoredBus(world);
-            boolean owned = ((MachineEngine.Access) original).auramchronos$interval() != null;
-            if (owned != enabled || currentBus != bus)
-                throw new AssertionError("Factory ownership at " + step + ": machine=" + owned + ", expected=" + enabled
-                        + ", busSame=" + (currentBus == bus) + ", bus=" + System.identityHashCode(bus)
-                        + ", current=" + System.identityHashCode(currentBus));
+        var probe = (EngineThermalReplay.Ticks) original;
+        if (step > 0 && step <= 40) {
+            boolean nativeTurn = step >= 3 && step <= 5 || step >= 10 && step <= 12;
+            int ticks = probe.chronosSmoke$nativeTicks() - previousTicks;
+            int updates = probe.chronosSmoke$updates() - previousUpdates;
+            boolean scheduled = ((MachineEngine.Access) original).auramchronos$interval() != null;
+            if (ticks != (nativeTurn ? 1 : 0) || updates > 1 || (nativeTurn ? scheduled || updates != 1 : !scheduled && updates != 1)
+                    || world.getBlockEntity(processor) != original || restoredBus(world) != bus)
+                throw new AssertionError("Factory handoff at " + step + ": native=" + nativeTurn + ", ticks=" + ticks
+                        + ", updates=" + updates + ", scheduled=" + scheduled + ", FE=" + stored);
         }
+        previousTicks = probe.chronosSmoke$nativeTicks();
+        previousUpdates = probe.chronosSmoke$updates();
     }
 
     void reloaded(ServerLevel world, long elapsed) {
