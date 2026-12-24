@@ -88,7 +88,7 @@ public final class PredictionLane implements AutoCloseable {
         final boolean metered = meter.isCurrentThreadCpuTimeSupported() && meter.isThreadCpuTimeEnabled();
     }
 
-    public static final class Ticket<Input, Result> implements Runnable, Comparable<Ticket<?, ?>> {
+    public static final class Ticket<Input, Result> extends Crew.Task implements Comparable<Ticket<?, ?>> {
         private static final Comparator<Ticket<?, ?>> ORDER = Comparator
                 .comparing((Ticket<?, ?> job) -> job.priority.source.purpose)
                 .thenComparingLong(Ticket::due)
@@ -168,7 +168,7 @@ public final class PredictionLane implements AutoCloseable {
     }
 
     private final Thread owner = Thread.currentThread();
-    private static final class Batch implements Runnable {
+    private static final class Batch extends Crew.Task {
         private final AtomicReferenceArray<Ticket<?, ?>> tickets;
 
         Batch(ArrayList<Ticket<?, ?>> jobs, int start, int end) {
@@ -203,8 +203,9 @@ public final class PredictionLane implements AutoCloseable {
         }
     }
 
-    private void launch(Runnable task) {
-        crew.execute(task, purpose(task) == Purpose.PLAY);
+    // A batch can lose its first ticket while it waits. It keeps the place it was given.
+    private void launch(Crew.Task task) {
+        crew.execute(task, task instanceof Batch batch ? batch.first() : task, purpose(task) == Purpose.PLAY);
     }
 
     private static Purpose purpose(Runnable task) {
@@ -679,7 +680,7 @@ public final class PredictionLane implements AutoCloseable {
         }
     }
 
-    private final class Bundle implements Runnable {
+    private final class Bundle extends Crew.Task {
         final List<Request<?, ?>> requests;
         Bundle(List<Request<?, ?>> requests) { this.requests = requests; }
         Request<?, ?> first() { return requests.get(0); }

@@ -81,7 +81,8 @@
     "ChronosBusCost",
     "ChronosBusKernel",
     "ChronosBusChoice",
-    "ChronosLookupKernel", "ChronosPipeCost", "ChronosPipeKernel", "ChronosFreightKernel", "ChronosSpawnCost", "ChronosSpawnKernel", "ChronosRecipeScan", "ChronosRouteAsk", "ChronosPlaceCost", "ChronosPlaceKernel", "ChronosRefusedDig"
+    "ChronosLookupKernel", "ChronosPipeCost", "ChronosPipeKernel", "ChronosFreightKernel", "ChronosSpawnCost", "ChronosSpawnKernel", "ChronosRecipeScan", "ChronosRouteAsk", "ChronosPlaceCost", "ChronosPlaceKernel", "ChronosRoadNote",
+ "ChronosRefusedDig"
   ],
   "client": [
     "HiddenWindowMixin",

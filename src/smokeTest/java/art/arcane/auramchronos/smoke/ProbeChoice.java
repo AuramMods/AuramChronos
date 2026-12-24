@@ -16,7 +16,7 @@ public final class ProbeChoice implements IMixinConfigPlugin {
             "ChronosRecipeKernel", "ChronosCraftProbe", "ChronosBusCost", "ChronosBusKernel", "ChronosBusChoice",
             "ChronosLookupKernel", "ChronosPipeCost", "ChronosPipeKernel", "ChronosFreightKernel", "ChronosSpawnCost",
             "ChronosSpawnKernel", "ChronosRecipeScan", "ChronosRouteAsk", "ChronosPlaceCost", "ChronosPlaceKernel",
-            "ChronosRefusedDig", "ChronosAugmentProbe", "ChronosTickerAccess", "ChronosTypeAccess", "ClientHandMixin", "HiddenWindowMixin");
+            "ChronosRefusedDig", "ChronosRoadNote", "ChronosAugmentProbe", "ChronosTickerAccess", "ChronosTypeAccess", "ClientHandMixin", "HiddenWindowMixin");
 
     @Override public boolean shouldApplyMixin(String target, String mixin) { return !LOADED || WANTED.contains(mixin.substring(mixin.lastIndexOf('.') + 1)); }
     @Override public void onLoad(String mixinPackage) {}

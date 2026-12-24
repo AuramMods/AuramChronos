@@ -40,7 +40,7 @@ final class LoadGrid {
     private QuantumBridgeBlockEntity far;
     final java.util.Set<Integer> readings = new java.util.TreeSet<>();
     private ItemStack pair;
-    private int round, misread;
+    private int round, misread, lastRead, steady;
     private final int[] signals = new int[6];
     final Map<Item, Long> supplied = new HashMap<>(), collected = new HashMap<>();
 
@@ -120,8 +120,12 @@ final class LoadGrid {
 
     /** The comparator beside the last source shows a level that source had in the last few turns, or it missed a change. */
     void read(int turn) {
+        // Without the turns just before this one there is nothing to compare a comparator's delay with.
+        steady = turn == lastRead + 1 ? steady + 1 : 0;
+        lastRead = turn;
         signals[turn % signals.length] = net.minecraft.world.inventory.AbstractContainerMenu.getRedstoneSignalFromContainer(source(LANES - 1));
         int shown = ((net.minecraft.world.level.block.entity.ComparatorBlockEntity) floor.getBlockEntity(meter())).getOutputSignal();
+        if (steady < signals.length) return;
         if (java.util.Arrays.stream(signals).noneMatch(signal -> signal == shown)) misread++;
         else readings.add(shown);
     }

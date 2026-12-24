@@ -239,6 +239,7 @@ public final class Chronos {
         if (old != null) {
             old.lane.close();
             old.routes.close();
+            Roads.close();
         }
         OWNER.remove();
         if (mode == Mode.OFF) return null;
@@ -275,6 +276,7 @@ public final class Chronos {
         if (event.phase == TickEvent.Phase.START) {
             // The server only counts this turn after this event. Questions asked here leave with the landing below, so a
             // worker has the whole turn to answer them.
+            Roads.turn();
             if (runtime.buses != null) runtime.buses.turn(runtime.server.getTickCount() + 1);
             if (runtime.workers > 0) runtime.lane.land(runtime.server.getTickCount(), landingBudget(runtime.server));
             return;

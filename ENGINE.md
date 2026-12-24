@@ -22,8 +22,13 @@ before using it. `route.native`, `recipe.native` and `late.*` in
 | AE2 buses (`grid-transfer`) | Which slots an import takes from and an export can use | AE2's schedule, permissions, power and every transfer | Buses from other mods |
 | Mekanism item transporters (`item-transport`) | `TransporterPathfinder`. Every way from one entrance to every inventory, nearest first, found once and kept until the network changes. | Asking inventories for room, nearest first, and moving the items | Mekanism's other pipes, which do not search |
 | Recipe lookup (`recipe-lookup`) | `RecipeManager.getRecipeFor`, and Recipe Essentials' replacement for it, for NuclearCraft processors and Ender IO machines | Everything after the recipe is known | Machines whose ticker was not read, recipe types with fewer than 12 recipes |
+| Road planning (RoadArchitect) | `PipelineRunner`, `StructureLocator`, `PathFinderManager`. The mod already searched on its own threads and read from the disk thread, but the server waited for both. It no longer does. | Which structures count, storing the roads, the first round in a new world | Runs on RoadArchitect's own threads, not on Chronos workers |
 | Furnaces | Not on workers. All furnaces share one answer per plain item, so each item is searched for once. | The first search for an item | Items with tags, recipe types to which a mod added its own class |
 | Natural spawning (`spawn-places`) | Finds starts where something could stand | The mob, each chance roll, light, collision and every spawn rule | Counting what already lives there |
+
+The server thread never takes a lock that workers hold. A worker can lose its
+core at any moment, and the server would wait with it. `Crew` passes tasks
+through a lock-free inbox, and `CrewTest` freezes a worker to prove it.
 
 Player packets that are waiting when a tick ends are handled before the next one.
 Dig acknowledgements go out at once, after the block changes they refer to.
@@ -81,9 +86,10 @@ held, eight workers finished 31,657 crafts and 771,968 AE2 transfers. Two
 finished 22,747 and 79,424. AE2 and Mekanism save little here because most of a
 transfer is the transfer itself.
 
-RoadArchitect stops the server while it plans roads, with or without Chronos.
+RoadArchitect stopped the server while it planned roads, with or without 1.0.4.
 That happened once per run for 350 to 600 ms. In two of three runs it pushed
-the p99 of the busy phase past the limits, to 843 ms for a dig.
+the p99 of the busy phase past the limits, to 843 ms for a dig. 1.0.5 removes
+that wait.
 
 ## Thermal and AE2, 1.0.2
 

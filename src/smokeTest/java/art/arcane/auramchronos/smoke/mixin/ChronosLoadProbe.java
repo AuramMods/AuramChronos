@@ -347,3 +347,11 @@ abstract class ChronosRefusedDig {
                 + (player.onGround() ? "" : " off the ground") + (hasDelayedDestroy ? " delayed" : "") + (pos.equals(destroyPos) ? "" : " elsewhere"));
     }
 }
+
+/** RoadArchitect's searches that were still going when the server moved on. */
+@Pseudo
+@Mixin(targets = "art.arcane.auramchronos.Roads", remap = false)
+abstract class ChronosRoadNote {
+    @Inject(method = "finish", at = @At("HEAD"))
+    private static void chronosSmoke$finish(CallbackInfo info) { LoadLab.note("road searches the server did not wait for"); }
+}

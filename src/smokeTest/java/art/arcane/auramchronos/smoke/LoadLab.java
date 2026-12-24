@@ -493,6 +493,10 @@ public final class LoadLab {
         pipes.forEach(line -> wrong.addAll(line.balance()));
         // Held work takes its time. Otherwise a machine with work and power gets going within a few seconds.
         if (phase.demand && phase.hold == 0) wrong.addAll(factory.stuck(120));
+        if (net.minecraftforge.fml.ModList.get().isLoaded("roadarchitect")) {
+            row.put("roads", LoadRoads.counts(world));
+            wrong.addAll(LoadRoads.broken(world));
+        }
         row.put("imbalance", wrong);
         // More than one level proves the comparators had something to follow.
         row.put("comparatorLevels", grids.size() > 1 ? grids.get(1).readings : List.of());
@@ -572,8 +576,7 @@ public final class LoadLab {
                 lab.waiting = Math.max(lab.waiting, status.getOrDefault("late.waiting", 0L).intValue());
             }
         } else if (seconds >= warm) lab.measure();
-        // The start of a phase needs a moment for its first reading.
-        if (seconds > 1) for (var grid : lab.grids) if (grid.metered()) grid.read(lab.server.getTickCount());
+        for (var grid : lab.grids) if (grid.metered()) grid.read(lab.server.getTickCount());
         if (lab.feeding) lab.factory.feed(phase.demand);
         if (lab.feeding) lab.shop.feed(phase.demand);
         if (phase.demand && lab.feeding && lab.server.getTickCount() % 10 == 0) lab.grids.forEach(LoadGrid::feed);

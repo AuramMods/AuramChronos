@@ -70,7 +70,7 @@ Some effects, such as charging or callbacks, still need an ordered service each 
 Searches run on workers through `PredictionLane`: mob routes, nearby targets,
 Thermal recipes and run planning, AE2 transfer choices, the ways through
 Mekanism's item transporters, recipe lookup for NuclearCraft and Ender IO, and
-places for natural spawning. The server
+places for natural spawning. The server also no longer waits for RoadArchitect. The server
 copies the inputs, continues, and applies the answer after checking it still
 fits. A machine whose answer is late waits. It is never worked out on the
 server thread instead. One worker is always kept free of factory work for
