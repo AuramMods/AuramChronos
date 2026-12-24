@@ -293,9 +293,6 @@ public final class Chronos {
             start(server, Mode.OFF, 0);
             return settings;
         }
-        int count = Integer.getInteger("auramchronos.workers", Math.min(4, Runtime.getRuntime().availableProcessors() / 2));
-        if (settings == null) settings = new Settings(PredictionLane.Limits.defaults(Math.max(0, Math.min(32, count))),
-                Integer.getInteger("auramchronos.capture", 0));
         var runtime = start(server, Mode.APPLY, settings.capture(), settings.limits());
         runtime.modes.replaceAll((site, prior) -> switch (site) {
             case PRODUCTION, LIVING, FORAGE, GROUND -> Mode.APPLY;

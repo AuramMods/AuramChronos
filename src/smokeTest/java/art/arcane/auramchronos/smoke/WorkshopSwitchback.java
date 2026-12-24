@@ -48,7 +48,7 @@ final class WorkshopSwitchback {
 
     private static void selectSite(MinecraftServer server, String mode, Chronos.Site site) {
         var source = server.createCommandSourceStack().withSuppressedOutput();
-        String command = "chronos " + mode + " " + site.name().toLowerCase(java.util.Locale.ROOT);
+        String command = "chronosdebug " + mode + " " + site.name().toLowerCase(java.util.Locale.ROOT);
         if (server.getCommands().performPrefixedCommand(source, command) != 1) {
             throw new AssertionError("Failed to run " + command);
         }

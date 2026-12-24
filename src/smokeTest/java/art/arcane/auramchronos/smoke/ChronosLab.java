@@ -1,6 +1,7 @@
 package art.arcane.auramchronos.smoke;
 
 import art.arcane.auramchronos.Chronos;
+import art.arcane.auramchronos.MachineEngine;
 import art.arcane.auramchronos.api.PredictionLane;
 import com.google.gson.Gson;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
@@ -573,7 +574,7 @@ public final class ChronosLab {
         }
         if (Boolean.getBoolean("lab.controls") && step == -18) {
             var source = server.createCommandSourceStack();
-            if (server.getCommands().performPrefixedCommand(source.withPermission(0).withSuppressedOutput(), "chronos apply") != 0) {
+            if (server.getCommands().performPrefixedCommand(source.withPermission(0).withSuppressedOutput(), "chronosdebug apply") != 0) {
                 throw new AssertionError("Non-operator changed simulation");
             }
             commands(server, "observe", "apply items", "workers 2", "capture 2048");
@@ -766,7 +767,9 @@ public final class ChronosLab {
 
     static void commands(MinecraftServer server, String... commands) {
         for (String command : commands) {
-            if (server.getCommands().performPrefixedCommand(server.createCommandSourceStack(), "chronos " + command) != 1) {
+            boolean control = MachineEngine.INSTALLED && (command.equals("on") || command.equals("off") || command.startsWith("workers "));
+            String root = control ? "chronos " : "chronosdebug ";
+            if (server.getCommands().performPrefixedCommand(server.createCommandSourceStack(), root + command) != 1) {
                 throw new AssertionError("Command failed: " + command);
             }
         }

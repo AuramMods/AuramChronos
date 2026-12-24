@@ -28,7 +28,9 @@ import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraftforge.fml.ModList;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.event.server.ServerAboutToStartEvent;
+import net.minecraftforge.event.server.ServerStartedEvent;
 import net.minecraftforge.event.server.ServerStoppedEvent;
+import net.minecraftforge.eventbus.api.EventPriority;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 
@@ -41,7 +43,8 @@ import java.util.Map;
 
 @Mod.EventBusSubscriber(modid = AuramChronos.MOD_ID)
 public final class MachineEngine extends EventOrder<TickingBlockEntity> {
-    public static final boolean INSTALLED = Boolean.getBoolean("auramchronos.engine");
+    // A normal launch prepares adapters for loaded chunks. Only an explicit false opts out of hooks.
+    public static final boolean INSTALLED = Boolean.parseBoolean(System.getProperty("auramchronos.engine", "true"));
     private static final Map<MinecraftServer, Session> servers = new java.util.concurrent.ConcurrentHashMap<>();
     private static final PredictionLane.Source ARRIVALS = new PredictionLane.Source("ARRIVALS", PredictionLane.Purpose.LIVE);
     private final ServerLevel world;
@@ -84,7 +87,7 @@ public final class MachineEngine extends EventOrder<TickingBlockEntity> {
         final Set<String> disabled = new HashSet<>();
         final boolean authored;
         Machines.Catalog catalog;
-        boolean enabled = true;
+        boolean enabled;
         Chronos.Settings settings;
         long mode;
 
@@ -158,7 +161,29 @@ public final class MachineEngine extends EventOrder<TickingBlockEntity> {
     @SubscribeEvent public static void starting(ServerAboutToStartEvent event) {
         var session = new Session();
         servers.put(event.getServer(), session);
-        if (INSTALLED) session.settings = Chronos.engine(event.getServer(), true, null);
+    }
+
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
+    public static void started(ServerStartedEvent event) {
+        if (!INSTALLED) return;
+        var server = event.getServer();
+        var preferences = ChronosPreferences.of(server);
+        var session = servers.get(server);
+        session.settings = new Chronos.Settings(PredictionLane.Limits.defaults(preferences.workers()),
+                Integer.getInteger("auramchronos.capture", 0));
+        if (preferences.enabled()) enable(server.overworld(), true);
+    }
+
+    static int workers(MinecraftServer server) {
+        var runtime = Chronos.owner(server);
+        return runtime == null ? servers.get(server).settings.limits().workers() : runtime.workers();
+    }
+
+    static void workers(MinecraftServer server, int count) {
+        if (workers(server) == count) return;
+        var session = servers.get(server);
+        if (session.enabled) Chronos.configure(server, null, null, limits -> limits.withWorkers(count), null);
+        else session.settings = new Chronos.Settings(session.settings.limits().withWorkers(count), session.settings.capture());
     }
 
     @SubscribeEvent public static void stopped(ServerStoppedEvent event) {
@@ -193,6 +218,10 @@ public final class MachineEngine extends EventOrder<TickingBlockEntity> {
         }
         if (trace != null) trace.bound(entity, key.target(), source.name());
         return (world, pos, state, target) -> {
+            if (!session.enabled && original != null) {
+                original.tick(world, pos, state, target);
+                return;
+            }
             var current = session.catalog.ports().get(key);
             if (current == null || current.source() != source || current.fields().type() != target.getClass()) {
                 if (original != null) original.tick(world, pos, state, target);
@@ -206,9 +235,8 @@ public final class MachineEngine extends EventOrder<TickingBlockEntity> {
         };
     }
 
-    public MachineEngine(ServerLevel world, List<TickingBlockEntity> initial) {
+    public MachineEngine(ServerLevel world) {
         this.world = world;
-        addAll(initial);
     }
 
     private static MachineEngine engine(Level level) {
@@ -320,6 +348,11 @@ public final class MachineEngine extends EventOrder<TickingBlockEntity> {
                 });
     }
 
+    public List<TickingBlockEntity> tickers(List<TickingBlockEntity> tickers) {
+        var current = session();
+        return select(tickers, current != null && current.enabled);
+    }
+
     public Iterator<TickingBlockEntity> begin() {
         if (!session().enabled) return iterator();
         skyChanged();
@@ -407,7 +440,7 @@ public final class MachineEngine extends EventOrder<TickingBlockEntity> {
             if (target instanceof BlockEntity owner && owner.getLevel() instanceof ServerLevel level
                     && level.getServer().isSameThread()) {
                 var session = servers.get(level.getServer());
-                if (session != null) session.network.changed(owner);
+                if (session != null && session.enabled) session.network.changed(owner);
             }
             access.auramchronos$edited();
         }

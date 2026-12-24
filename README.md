@@ -1,11 +1,26 @@
 # AuramChronos
 
-Auram's opt-in simulation engine for Minecraft 1.20.1, Forge 47.4.10 and Java 17.
-The engine is off by default. With the production jar from this checkout, add
-`-Dauramchronos.engine=true` to the server or integrated client's Java arguments
-and restart. Use a test world first. No lab jar is needed to play.
+Server simulation for Minecraft 1.20.1, Forge 47.4.10 and Java 17.
 
-## Try it
+## Play
+
+Run **`/chronos on`** in your world. That is the whole setup.
+Use **`/chronos off`** to settle earned progress and return to normal ticking.
+Both choices persist for this world across dimensions and restarts. New worlds
+start off. Server operators and the singleplayer host can change these settings.
+
+- `/chronos` shows the current state and a clickable switch.
+- `/chronos workers 4` sets the worker count for this world, even while off.
+  The default is half the reported processors, capped at four. Choose 0 for
+  inline execution or 1–32 for workers.
+
+No JVM argument is required. Existing `-Dauramchronos.engine=true` and
+`-Dauramchronos.workers=N` provide defaults until a setting is saved.
+For a cold start with adapters bypassed, `-Dauramchronos.engine=false`
+overrides saved settings and disables live switching until removed.
+Authored blocks still run inline. Machine saves contain no queued work.
+
+## Developer replay
 
 Build here, then run the paired demo from the [Auram pack](https://github.com/AuramMods/Auram).
 Use AuramCore 1.0.426 or newer in the pack. Older Core builds contain duplicate hooks.
@@ -28,29 +43,19 @@ copy of the saved world with the engine disabled, and prints the paths to the
 for prerequisites, client checks and how to read the report. The
 [coverage matrix](ENGINE.md) records tested families and where they still call the host.
 
-For manual play use only the production jar. Do not install the slim or smoke jar.
-Workers default to half the reported processors, capped at four. Override with
-`-Dauramchronos.workers=4`. Tracing is off unless you set `-Dauramchronos.capture=8192`
-or enable it in game. Operators with permission level 2 can use:
+### Diagnostics
 
-| Command | Effect |
-| --- | --- |
-| `/chronos status` | Show the current dimension's scheduling counts, server queue and export status. |
-| `/chronos family` | List exact switches. Try `/chronos family smelting false` or `true`. |
-| `/chronos workers 0` | Compute inline. Use 1 for one worker or up to 32 for a pool. |
-| `/chronos jobs 128` | Change the outstanding job limit, 1 to 4096. |
-| `/chronos capture 8192` | Start a fresh bounded trace. Use 0 to stop, maximum 65536. |
-| `/chronos inspect 20 0` | Inspect captured activity by chunk X and Z in the current dimension. |
-| `/chronos export` | Write `chronos/<uuid>.json` in the game directory. Check status for completion. |
-| `/chronos reset` | Clear the current run's counters and trace while retaining settings. |
-| `/chronos off` | Settle and disable across dimensions. `/chronos engine true` resumes. |
+Permission level 2 is required for `/chronosdebug`. Use `status` for clocks
+and counters, `family` for switches and `jobs 128` for the queue limit.
+For example, `/chronosdebug family thermal-process false` returns the metered
+processors to Thermal. Use `true` to restore them.
 
-Export before changing settings. Reconfiguration replaces the worker runtime and
-clears its capture. To inspect an export run `python3 scripts/chronos_report.py
-capture.json report.html` from the pack. To roll back, save and stop, then remove
-the engine JVM flag. This restores the host list and original adapted tickers.
-Keep the jar if content depends on the API. Authored blocks still run inline.
-Saves store normal machine state, never queued work or offline progress.
+Start a trace with `/chronosdebug capture 8192`, inspect a chunk with
+`/chronosdebug inspect 20 0`, then run `/chronosdebug export` and check
+`/chronosdebug status` for the file. Render it from the pack with
+`python3 scripts/chronos_report.py capture.json report.html`.
+Export before changing settings or running `/chronosdebug reset`.
+Tracing defaults to off. The maximum is 65,536 records.
 
 ## Who advances time?
 

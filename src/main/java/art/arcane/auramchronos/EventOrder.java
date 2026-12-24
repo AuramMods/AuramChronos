@@ -26,6 +26,27 @@ class EventOrder<Entry> extends AbstractList<Entry> {
     private long lastTime = Long.MIN_VALUE;
     private long serial, pass, cursor = Long.MAX_VALUE, elapsed, transitions, visits, clockChecks, effects;
     private Slot<Entry> current;
+    private List<Entry> host;
+
+    // Switch only between passes. A command can run inside a ticker, while its iterator is live.
+    List<Entry> select(List<Entry> tickers, boolean enabled) {
+        if (enabled == (tickers == this)) return tickers;
+        if (enabled) {
+            host = tickers;
+            addAll(host);
+            host.clear();
+            return this;
+        }
+        reset();
+        var restored = host;
+        restored.addAll(this);
+        host = null;
+        all.clear();
+        ready.clear();
+        current = null;
+        modCount++;
+        return restored;
+    }
 
     interface Attempt {
         Object take();

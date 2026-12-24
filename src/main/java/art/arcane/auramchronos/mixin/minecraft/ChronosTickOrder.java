@@ -8,6 +8,7 @@ import net.minecraft.world.level.block.entity.TickingBlockEntity;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Mutable;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.Shadow;
@@ -20,13 +21,20 @@ import java.util.List;
 abstract class ChronosTickOrder implements MachineEngine.Order {
     @Shadow @Final @Mutable protected List<TickingBlockEntity> blockEntityTickers;
 
+    @Unique private MachineEngine auramchronos$engine;
+
     @Inject(method = "<init>", at = @At("RETURN"))
     private void auramchronos$engine(CallbackInfo info) {
         if (MachineEngine.INSTALLED && (Object) this instanceof ServerLevel world)
-            blockEntityTickers = new MachineEngine(world, blockEntityTickers);
+            auramchronos$engine = new MachineEngine(world);
     }
 
-    @Override public List<TickingBlockEntity> auramchronos$order() { return blockEntityTickers; }
+    @Override public List<TickingBlockEntity> auramchronos$order() { return auramchronos$engine; }
+
+    @Inject(method = "tickBlockEntities", at = @At("HEAD"))
+    private void auramchronos$select(CallbackInfo info) {
+        if (auramchronos$engine != null) blockEntityTickers = auramchronos$engine.tickers(blockEntityTickers);
+    }
 
     @Inject(method = {"updateSkyBrightness", "setRainLevel"}, at = @At("RETURN"))
     private void auramchronos$sky(CallbackInfo info) {

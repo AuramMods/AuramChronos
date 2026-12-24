@@ -238,7 +238,7 @@ final class EngineLifecycle {
         if (step == 2) ChronosLab.commands(server, "inspect 20 0", "workers 0", "family smelting false");
         if (step == 5) ChronosLab.commands(server, "family smelting true", "workers 1");
         if (step == 9) ChronosLab.commands(server, "workers 3", "off");
-        if (step == 12) ChronosLab.commands(server, "engine true");
+        if (step == 12) ChronosLab.commands(server, "on");
         if (step == 16) ChronosLab.commands(server, "jobs 128", "reset");
         if (step > 2 && step < 5 || step > 9 && step < 12 || step == 8 || step == 15 || step == 40) {
             boolean owned = ((MachineEngine.Access) oven).auramchronos$interval() != null;
