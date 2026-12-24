@@ -21,7 +21,6 @@ import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.BlockHitResult;
-import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
@@ -42,11 +41,11 @@ public final class ClientWatch {
 
     private static volatile BlockPos stand;
     private static volatile Husk husk;
-    private static volatile int workerSteps;
+    private static volatile int workerSteps, turns;
     private static int ticks, dug, since = -1, opened;
     private static boolean built;
-    private static Vec3 first;
     private static double aside;
+    private static volatile double crossing = Double.MAX_VALUE;
 
     private ClientWatch() {}
 
@@ -101,10 +100,15 @@ public final class ClientWatch {
                 LoadHand.selectOrigin(player);
                 settle(player);
             }
+        turns++;
+        // The wall is one block thick and reaches three blocks to either side.
+        if (Math.abs(husk.getX() - stand.getX() - 8.5) < .5) crossing = Math.min(crossing, Math.abs(husk.getZ() - stand.getZ() - .5));
+        // A husk goes for whoever it can see, and the wall is in the way. Without this it strolls about until it happens to look round.
+        if (husk.getTarget() == null && !event.getServer().getPlayerList().getPlayers().isEmpty()) husk.setTarget(event.getServer().getPlayerList().getPlayers().get(0));
         if (husk.getNavigation().getPath() instanceof DeferredPath path && !path.pending() && husk.getDeltaMovement().horizontalDistanceSqr() > 1e-4) workerSteps++;
     }
 
-    private static void fail(String reason) { throw new AssertionError("Client watch: " + reason + " after " + ticks + " ticks, dug " + dug + ", opened " + opened
+    private static void fail(String reason) { throw new AssertionError("Client watch: " + reason + " after " + ticks + " ticks and " + turns + " server turns, dug " + dug + ", opened " + opened
             + ", worker steps " + workerSteps + ", husk " + (husk == null ? null : husk.position()) + ", stand " + stand + ", " + view()); }
 
     private static String view() {
@@ -116,7 +120,8 @@ public final class ClientWatch {
     static void tick(Minecraft client) throws IOException {
         var player = client.player;
         if (player == null || client.level == null || client.gameMode == null || !client.hasSingleplayerServer()) return;
-        if (++ticks > LIMIT) fail("ran out of time");
+        // Counted in turns the server really had. A busy machine gives it fewer than the client.
+        if (++ticks > LIMIT * 4 || turns > LIMIT) fail("ran out of time");
         if (ticks < 100) return;
         if (!built) {
             built = true;
@@ -126,6 +131,9 @@ public final class ClientWatch {
         }
         if (stand == null || client.level.dimension() != net.minecraft.world.level.Level.OVERWORLD) return;
         if (client.gameMode.getPlayerMode() != GameType.SURVIVAL) return;
+        // Its own client copy has to go round the end of the wall, not through it. It may do so while the player still digs.
+        var seen = husk == null ? null : client.level.getEntity(husk.getId());
+        if (seen != null) aside = Math.max(aside, Math.abs(seen.getZ() - stand.getZ() - .5));
         if (dug < DIGS) {
             if (dug == 0 && !digging && (!client.level.getBlockState(block(DIGS - 1)).is(Blocks.STONE) || !stand.closerToCenterThan(player.position(), 2) || !player.onGround())) return;
             var pos = block(dug);
@@ -149,16 +157,12 @@ public final class ClientWatch {
             opened = 2;
             player.closeContainer();
         }
-        var seen = husk == null ? null : client.level.getEntity(husk.getId());
         if (seen == null) return;
-        if (first == null) first = seen.position();
-        // Its own client copy has to go round the end of the wall, not through it.
-        aside = Math.max(aside, Math.abs(seen.getZ() - stand.getZ()));
         if (opened < 2 || seen.distanceTo(player) > 3) return;
         for (int index = 0; index < DIGS; index++) if (!client.level.getBlockState(block(index)).isAir()) fail("block " + index + " came back later");
         if (workerSteps == 0) fail("the husk never walked a worker's route");
-        if (aside < 3) fail("the husk came straight through the wall, " + aside);
-        Files.write(Path.of("chronos-pass.txt"), List.of("Client: " + DIGS + " blocks stayed dug, the centrifuge opened, a husk came round a wall in " + ticks
-                + " ticks, " + workerSteps + " of them on worker routes."));
+        if (aside < 3 || crossing < 3) fail("the husk came through the wall, " + aside + " aside, " + crossing + " where it passed");
+        Files.write(Path.of("chronos-pass.txt"), List.of("Client: " + DIGS + " blocks stayed dug, the centrifuge opened, a husk came round a wall in " + turns
+                + " turns, " + workerSteps + " of them on worker routes."));
     }
 }

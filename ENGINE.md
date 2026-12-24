@@ -55,41 +55,44 @@ inventories within a pass, so copying them cost the server as much as asking.
 Recipe tables that Thermal rebuilds during a reload are read under a lock, and
 every plan remembers which tables it came from.
 
-### Loaded world, 1.0.4
+### Loaded world, 1.0.5
 
 `scripts/chronos.py --load` in the full pack, 8 workers on a 16 core Mac, jar
-`43072911f97e`. 2,800 Thermal machines, 540 machines from other mods, 144 AE2
+`4d20942dd0e2`. 2,800 Thermal machines, 540 machines from other mods, 144 AE2
 networks, 48 Mekanism pipe loops, 560 mobs and four connections that dig without
-pause. Every column pools two passes. Other programs used a quarter to a third
-of the machine. The first column is from one run and the others from the next.
+pause. All columns come from one run. Off and busy ran twice. Other programs
+used 22 to 34% of the machine.
 
-| p99 | Chronos off | On, factory quiet | On, every factory job held 200 ms |
-| --- | --- | --- | --- |
-| Dig started to block broken | 449 ms | 347 ms | 358 ms |
-| Dig packet to acknowledgement | 306 ms | 111 ms | 138 ms |
-| Dug blocks that came back | 12 | 0 | 0 |
-| Mob asked for a route to having one | on the server | 87 ms | 97 ms |
+| p99 | Chronos off | Factory quiet | Factory busy | Every job held 200 ms | Hold released |
+| --- | --- | --- | --- | --- | --- |
+| Dig started to block broken | 464 ms | 341 ms | 342 ms | 345 ms | 336 ms |
+| Dig packet to acknowledgement | 558 ms | 100 ms | 126 ms | 125 ms | 101 ms |
+| Mob asked for a route to having one | on the server | 92 ms | 110 ms | 110 ms | 98 ms |
+| Dug blocks that came back | 24 | 0 | 0 | 0 | 0 |
 
 | Server time per tick, same demand | Off | On |
 | --- | --- | --- |
-| Targets, senses and reminders | 35.6 ms | 10.0 ms |
-| Mob routes | 10.7 ms | 0.9 ms |
-| Villager places | 8.5 ms | 0.2 ms |
-| Mekanism item transporters | 2.4 ms | 2.0 ms |
-| AE2 buses | 1.6 ms | 1.3 ms |
-| Natural spawning | 1.1 ms | 0.5 ms |
-| Thermal | 1.0 ms | 0.9 ms |
+| Targets, senses and reminders | 36.0 ms | 11.0 ms |
+| Mob routes | 11.0 ms | 1.2 ms |
+| Villager places | 8.9 ms | 0.3 ms |
+| Mekanism item transporters | 2.4 ms | 2.1 ms |
+| AE2 buses | 1.6 ms | 1.4 ms |
+| Thermal | 1.1 ms | 0.9 ms |
 | NuclearCraft and Ender IO recipes | 0.6 ms | 0.3 ms |
 
-None of the searches ran on the server thread while Chronos was on. With jobs
-held, eight workers finished 31,657 crafts and 771,968 AE2 transfers. Two
-finished 22,747 and 79,424. AE2 and Mekanism save little here because most of a
-transfer is the transfer itself.
+No search ran on the server thread while Chronos was on. With jobs held, eight
+workers finished 34,467 crafts and 845,728 AE2 transfers in a separate run. Two
+finished 28,697 and 111,280. AE2, Mekanism and Thermal save little here because
+most of a transfer or a craft is the transfer or the craft itself.
 
-RoadArchitect stopped the server while it planned roads, with or without 1.0.4.
-That happened once per run for 350 to 600 ms. In two of three runs it pushed
-the p99 of the busy phase past the limits, to 843 ms for a dig. 1.0.5 removes
-that wait.
+Timed runs count only when other programs stay at or below half of the machine
+in every phase. Seven runs of this version did not, and five of those missed a
+limit. The last of them recorded who had the cores. In their slowest ticks the
+game used one or two and other programs up to 16. Chronos cannot give the server
+a core that something else has taken.
+
+RoadArchitect used to stop the server for 350 to 600 ms every two minutes, with
+or without Chronos. That wait is gone since 1.0.5.
 
 ## Thermal and AE2, 1.0.2
 

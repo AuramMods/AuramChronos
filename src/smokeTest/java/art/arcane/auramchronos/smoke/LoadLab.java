@@ -65,14 +65,14 @@ public final class LoadLab {
     private final Map<String, Object> report = new LinkedHashMap<>();
     private final Map<Mob, Vec3> positions = new HashMap<>();
     /** One of the longest ticks, how far into the phase it came, and what the time went to. */
-    private record Slow(double millis, double ran, double collecting, double seconds, Map<String, Double> spent, List<String> seen) {}
+    private record Slow(double millis, double ran, double collecting, double seconds, double ourCores, double otherCores, Map<String, Double> spent, List<String> seen) {}
     /** Everything measured under one name, over however many times that phase ran. */
     private static final class Pass {
         final Map<String, long[]> costs = new TreeMap<>();
         final Map<String, LongAdder> kernels = new ConcurrentHashMap<>();
         final Map<String, Long> notes = new ConcurrentHashMap<>();
         final Map<String, List<Double>> waits = new TreeMap<>();
-        final List<Double> ticks = new ArrayList<>(), busy = new ArrayList<>(), others = new ArrayList<>();
+        final List<Double> ticks = new ArrayList<>(), busy = new ArrayList<>(), others = new ArrayList<>(), peaks = new ArrayList<>();
         final Map<String, Double> lane = new TreeMap<>();
         final List<Slow> slowest = new ArrayList<>();
         final int[] made;
@@ -91,7 +91,10 @@ public final class LoadLab {
     private final com.sun.management.OperatingSystemMXBean machine =
             (com.sun.management.OperatingSystemMXBean) java.lang.management.ManagementFactory.getOperatingSystemMXBean();
     private final java.lang.management.ThreadMXBean clock = java.lang.management.ManagementFactory.getThreadMXBean();
-    private long busyStart, collected;
+    private long busyStart, collected, ourStart;
+    /** Cores other programs were using a moment ago, measured four times a second, and every reading of this phase. */
+    private volatile double otherCores;
+    private final java.util.Queue<Double> company = new java.util.concurrent.ConcurrentLinkedQueue<>();
     /** Times when digging could not be expected to work, by name. */
     private final Map<String, long[]> windows = new LinkedHashMap<>();
     private final Map<String, Long> spentBefore = new HashMap<>();
@@ -369,7 +372,7 @@ public final class LoadLab {
             double millis = (cost[0] - spentBefore.getOrDefault(name, 0L)) / 1e6;
             if (millis >= 1) spent.put(name, millis);
         });
-        slowest.add(new Slow(elapsed, busy.get(busy.size() - 1), collecting() - collected, seconds, spent, List.copyOf(seen)));
+        slowest.add(new Slow(elapsed, busy.get(busy.size() - 1), collecting() - collected, seconds, (machine.getProcessCpuTime() - ourStart) / 1e6 / elapsed, otherCores, spent, List.copyOf(seen)));
         slowest.sort(java.util.Comparator.comparingDouble(Slow::millis).reversed());
         if (slowest.size() > 5) slowest.remove(5);
     }
@@ -379,7 +382,15 @@ public final class LoadLab {
     private void lookout() {
         var thread = server.getRunningThread();
         var watcher = new Thread(() -> {
+            long looked = System.nanoTime();
+            machine.getCpuLoad();
+            machine.getProcessCpuLoad();
             while (thread.isAlive()) {
+                if (System.nanoTime() - looked > 250_000_000) {
+                    looked = System.nanoTime();
+                    otherCores = Math.max(0, machine.getCpuLoad() - machine.getProcessCpuLoad()) * Runtime.getRuntime().availableProcessors();
+                    if (measuring) company.add(otherCores);
+                }
                 long start = tickStart;
                 boolean late = System.nanoTime() - start > 250_000_000;
                 if (measuring && start != 0 && seen.size() < 40 && (late || thread.getState() != Thread.State.RUNNABLE)) {
@@ -410,8 +421,7 @@ public final class LoadLab {
         waits = pass.waits;
         oldest = waiting = 0;
         walked = 0;
-        machine.getCpuLoad();
-        machine.getProcessCpuLoad();
+        company.clear();
         positions.clear();
         craftsBefore = factory.crafts.clone();
         laneBefore = lane();
@@ -474,10 +484,12 @@ public final class LoadLab {
         row.put("waits", routes);
         var made = new ArrayList<Integer>();
         for (int group = 0; group < factory.groups; group++) made.add(pass.made[group] += factory.crafts[group] - craftsBefore[group]);
-        double others = Math.max(0, machine.getCpuLoad() - machine.getProcessCpuLoad());
-        pass.others.add(others * 100);
+        int cores = Runtime.getRuntime().availableProcessors();
+        pass.others.add(company.stream().mapToDouble(used -> used).average().orElse(0) * 100 / cores);
+        pass.peaks.add(company.stream().mapToDouble(used -> used).max().orElse(0) * 100 / cores);
         // How much of this machine other programs were using, for each time the phase ran.
         row.put("othersCpu", pass.others);
+        row.put("othersPeak", pass.peaks);
         row.put("crafts", made.stream().mapToInt(count -> count).sum());
         row.put("moved", pass.moved += moved() - movedBefore);
         row.put("sorted", pass.sorted += sorted() - sortedBefore);
@@ -536,6 +548,7 @@ public final class LoadLab {
         active.tickStart = System.nanoTime();
         active.busyStart = active.clock.getCurrentThreadCpuTime();
         active.collected = active.collecting();
+        active.ourStart = active.machine.getProcessCpuTime();
         active.spentBefore.clear();
         active.costs.forEach((name, cost) -> active.spentBefore.put(name, cost[0]));
     }
