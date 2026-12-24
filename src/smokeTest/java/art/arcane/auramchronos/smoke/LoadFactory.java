@@ -26,6 +26,7 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
+import java.util.TreeMap;
 
 /** Every Thermal processor, spread over many chunks and fed a different real recipe after each run. */
 final class LoadFactory {
@@ -48,7 +49,8 @@ final class LoadFactory {
         final BlockPos pos;
         final String type;
         final int group;
-        int next;
+        int next, idle;
+        IMachineRecipe work;
         final Item[] kinds;
         final int[] counts;
         Unit(Thermal.Station machine, BlockPos pos, String type, int group, int next) {
@@ -62,10 +64,14 @@ final class LoadFactory {
         }
         ManagedItemInv items() { return (ManagedItemInv) machine.getItemInv(); }
         ManagedTankInv tanks() { return (ManagedTankInv) machine.getTankInv(); }
-        boolean empty() {
-            for (var slot : items().getInputSlots()) if (!slot.isEmpty()) return false;
-            for (var tank : tanks().getInputTanks()) if (!tank.isEmpty()) return false;
-            return true;
+        /** Whether it has used up what it was given. A die or a cast is not used up and stays behind. */
+        boolean done() {
+            if (work == null) return true;
+            var slots = items().getInputSlots();
+            for (int slot = 0; slot < work.getInputItems().size(); slot++) if (slots.get(slot).getCount() < work.getInputItems().get(slot).getCount()) return true;
+            var tanks = tanks().getInputTanks();
+            for (int tank = 0; tank < work.getInputFluids().size(); tank++) if (tanks.get(tank).getAmount() < work.getInputFluids().get(tank).getAmount()) return true;
+            return false;
         }
     }
 
@@ -174,7 +180,15 @@ final class LoadFactory {
     /** Stands in for the pipes: empties outputs and offers the next recipe to each machine that ran dry. */
     void feed(boolean supply) {
         for (var unit : units) {
-            if (!unit.empty()) continue;
+            boolean idle = !unit.done() && !unit.machine.auramchronos$active() && unit.machine.getEnergyStorage().getEnergyStored() >= unit.machine.auramchronos$rate();
+            unit.idle = idle ? unit.idle + 1 : 0;
+            if (!unit.done()) continue;
+            unit.work = null;
+            for (var slot : unit.items().getInputSlots()) if (!slot.isEmpty()) {
+                supplied.merge(slot.getItemStack().getItem(), -(long) slot.getCount(), Long::sum);
+                slot.setItemStack(ItemStack.EMPTY);
+            }
+            for (var tank : unit.tanks().getInputTanks()) if (!tank.isEmpty()) tank.clear();
             for (var slot : unit.items().getOutputSlots()) if (!slot.isEmpty()) {
                 count(collected, slot.getItemStack());
                 slot.setItemStack(ItemStack.EMPTY);
@@ -183,6 +197,7 @@ final class LoadFactory {
             if (!supply) continue;
             var options = recipes.get(unit.type);
             var recipe = options.get(unit.next++ % options.size());
+            unit.work = recipe;
             var slots = unit.items().getInputSlots();
             for (int slot = 0; slot < recipe.getInputItems().size(); slot++) {
                 var stack = new ItemStack(recipe.getInputItems().get(slot).getItem(), recipe.getInputItems().get(slot).getCount());
@@ -198,6 +213,14 @@ final class LoadFactory {
         }
     }
 
+    /** Machines that have had work and power for a while and still do nothing. */
+    List<String> stuck(int turns) {
+        var found = new TreeMap<String, Integer>();
+        for (var unit : units) if (unit.idle > turns) found.merge(unit.type + " with " + unit.items().getInputSlots().stream().map(slot -> slot.getItemStack().toString()).toList()
+                + unit.tanks().getInputTanks().stream().map(tank -> tank.getFluidStack().getTranslationKey()).toList(), 1, Integer::sum);
+        return found.entrySet().stream().map(entry -> entry.getValue() + " machines stopped: " + entry.getKey()).toList();
+    }
+
     /** Empties every input, so a phase starts without work left over from the one before. */
     void drain() {
         for (var unit : units) {
@@ -206,6 +229,7 @@ final class LoadFactory {
                 slot.setItemStack(ItemStack.EMPTY);
             }
             for (var tank : unit.tanks().getInputTanks()) if (!tank.isEmpty()) tank.clear();
+            unit.work = null;
         }
     }
 

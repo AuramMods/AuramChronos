@@ -2,8 +2,14 @@ package art.arcane.auramchronos.mixin.minecraft;
 
 import art.arcane.auramchronos.Lookups;
 import art.arcane.auramchronos.MachineEngine;
+import art.arcane.auramchronos.Notices;
 import art.arcane.auramchronos.api.Inputs;
 import art.arcane.auramchronos.api.Interval;
+import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.state.BlockState;
 import org.spongepowered.asm.mixin.Unique;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.gameevent.vibrations.VibrationSystem;
@@ -55,6 +61,11 @@ abstract class ChronosWake implements MachineEngine.Access, MachineEngine.Input,
         if (!MachineEngine.INSTALLED) return;
         if (this instanceof VibrationSystem) MachineEngine.dirty(this);
         else MachineEngine.change(this);
+    }
+
+    @WrapMethod(method = "setChanged(Lnet/minecraft/world/level/Level;Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;)V")
+    private static void auramchronos$notice(Level level, BlockPos pos, BlockState state, Operation<Void> original) {
+        if (!Notices.held(level, pos, () -> original.call(level, pos, state))) original.call(level, pos, state);
     }
 
     @Inject(method = "setBlockState", at = @At("HEAD"))

@@ -34,7 +34,7 @@ public final class LoadLab {
     private static final BlockPos HUB = new BlockPos(8, LoadArena.FLOOR, 8), YARD = new BlockPos(512, LoadArena.FLOOR, 0),
             MARKET = new BlockPos(512, LoadArena.FLOOR, 1024), DEPOT = new BlockPos(-512, LoadArena.FLOOR, 1024);
     private static final int MACHINES = Integer.getInteger("lab.load.machines", 2800), MOBS = Integer.getInteger("lab.load.mobs", 600),
-            GRIDS = Integer.getInteger("lab.load.grids", 48), SHOP = Integer.getInteger("lab.load.shop", 540), PIPES = Integer.getInteger("lab.load.pipes", 48), HANDS = Integer.getInteger("lab.load.hands", 4), WARM = Integer.getInteger("lab.load.warm", 8), SECONDS = Integer.getInteger("lab.load.seconds", 28);
+            GRIDS = Integer.getInteger("lab.load.grids", 144), SHOP = Integer.getInteger("lab.load.shop", 540), PIPES = Integer.getInteger("lab.load.pipes", 48), HANDS = Integer.getInteger("lab.load.hands", 4), WARM = Integer.getInteger("lab.load.warm", 8), SECONDS = Integer.getInteger("lab.load.seconds", 28);
 
     /** Chronos state, workers (0 keeps the default), factory demand and how long each factory job is held. */
     private record Phase(String name, boolean chronos, int workers, boolean demand, int hold, boolean warm) {}
@@ -64,6 +64,8 @@ public final class LoadLab {
     private final List<Phase> plan = new ArrayList<>();
     private final Map<String, Object> report = new LinkedHashMap<>();
     private final Map<Mob, Vec3> positions = new HashMap<>();
+    /** One of the longest ticks, how far into the phase it came, and what the time went to. */
+    private record Slow(double millis, double ran, double collecting, double seconds, Map<String, Double> spent) {}
     /** Everything measured under one name, over however many times that phase ran. */
     private static final class Pass {
         final Map<String, long[]> costs = new TreeMap<>();
@@ -72,6 +74,7 @@ public final class LoadLab {
         final Map<String, List<Double>> waits = new TreeMap<>();
         final List<Double> ticks = new ArrayList<>(), busy = new ArrayList<>(), others = new ArrayList<>();
         final Map<String, Double> lane = new TreeMap<>();
+        final List<Slow> slowest = new ArrayList<>();
         final int[] made;
         long moved, sorted, shop;
         int oldest, waiting;
@@ -88,7 +91,11 @@ public final class LoadLab {
     private final com.sun.management.OperatingSystemMXBean machine =
             (com.sun.management.OperatingSystemMXBean) java.lang.management.ManagementFactory.getOperatingSystemMXBean();
     private final java.lang.management.ThreadMXBean clock = java.lang.management.ManagementFactory.getThreadMXBean();
-    private long busyStart;
+    private long busyStart, collected;
+    /** Times when digging could not be expected to work, by name. */
+    private final Map<String, long[]> windows = new LinkedHashMap<>();
+    private final Map<String, Long> spentBefore = new HashMap<>();
+    private final List<java.lang.management.GarbageCollectorMXBean> collectors = java.lang.management.ManagementFactory.getGarbageCollectorMXBeans();
     private int setup, step = -1, oldest, waiting;
     private boolean measuring, feeding = true;
     private long phaseStart, tickStart;
@@ -171,7 +178,8 @@ public final class LoadLab {
         return chunks;
     }
 
-    private static BlockPos corner(int grid) { return new BlockPos(-512 + grid / 4 * 32 + 6, LoadArena.FLOOR + 3, grid % 4 * 4 + 1); }
+    // Rows of twelve chunks, west of the mobs.
+    private static BlockPos corner(int grid) { return new BlockPos(-512 + grid / 4 % 12 * 32 + 6, LoadArena.FLOOR + 3, grid % 4 * 4 + 1 - grid / 48 * 64); }
 
     private static BlockPos depot(int group) { return new BlockPos(DEPOT.getX() + group % 8 * 32 + 2, LoadArena.FLOOR + 3, DEPOT.getZ() + group / 8 * 32 + 4); }
 
@@ -287,11 +295,13 @@ public final class LoadLab {
             }
             case 6 -> {
                 if (seconds < 4) return false;
+                long begun = System.nanoTime();
                 reload = server.reloadResources(server.getPackRepository().getSelectedIds());
+                windows.put("reload", new long[]{begun, System.nanoTime()});
             }
             case 7 -> { if (!reload.isDone()) return false; reload.join(); factory.reloaded(); events.add("reloaded recipes"); }
-            case 8 -> { if (seconds < 4) return false; command("chronos off"); }
-            case 9 -> { if (seconds < 3) return false; command("chronos on"); events.add("switched off and on"); }
+            case 8 -> { if (seconds < 4) return false; command("chronos off"); windows.put("switchedOff", new long[]{System.nanoTime(), Long.MAX_VALUE}); }
+            case 9 -> { if (seconds < 3) return false; command("chronos on"); windows.get("switchedOff")[1] = System.nanoTime(); events.add("switched off and on"); }
             case 10 -> { if (seconds < 4) return false; hold = 0; feeding = false; events.add("released the held jobs"); }
             default -> { return seconds > 8; }
         }
@@ -344,6 +354,22 @@ public final class LoadLab {
         return spent;
     }
 
+    private long collecting() { return collectors.stream().mapToLong(java.lang.management.GarbageCollectorMXBean::getCollectionTime).sum(); }
+
+    // The five longest ticks of a phase explain its worst decisions better than any average.
+    private void remember(double elapsed, double seconds) {
+        var slowest = pass.slowest;
+        if (slowest.size() == 5 && slowest.get(4).millis >= elapsed) return;
+        var spent = new TreeMap<String, Double>();
+        costs.forEach((name, cost) -> {
+            double millis = (cost[0] - spentBefore.getOrDefault(name, 0L)) / 1e6;
+            if (millis >= 1) spent.put(name, millis);
+        });
+        slowest.add(new Slow(elapsed, busy.get(busy.size() - 1), collecting() - collected, seconds, spent));
+        slowest.sort(java.util.Comparator.comparingDouble(Slow::millis).reversed());
+        if (slowest.size() > 5) slowest.remove(5);
+    }
+
     private void measure() {
         var name = plan.get(step).name;
         // A phase that runs again adds to what it measured before, so a busy spell on this machine hits both sides.
@@ -391,11 +417,20 @@ public final class LoadLab {
         row.put("tick", spread(ticks));
         // The part of each tick the thread actually ran. Other programs on this Mac cannot inflate it.
         row.put("tickCpu", spread(busy));
+        row.put("slowest", pass.slowest);
         var digs = hands.stream().flatMap(hand -> List.copyOf(hand.digs).stream()).filter(dig -> dig.phase().equals(phase.name)).toList();
         row.put("dig", spread(digs.stream().map(LoadHand.Dig::breakMillis).toList()));
         row.put("ack", spread(digs.stream().map(LoadHand.Dig::ackMillis).toList()));
         row.put("reappeared", digs.stream().filter(LoadHand.Dig::reappeared).count());
         row.put("missedDigs", digs.stream().filter(LoadHand.Dig::missed).count());
+        // The game stops the whole server while it reloads recipes, and Chronos cannot help while it is off. Anything else has no excuse.
+        for (var window : windows.entrySet()) {
+            long from = window.getValue()[0], to = window.getValue()[1];
+            var inside = digs.stream().filter(dig -> dig.end() >= from && dig.start() <= to).toList();
+            row.put(window.getKey(), Map.of("seconds", (to - from) / 1e9, "digs", inside.size(), "failed", inside.stream().filter(dig -> dig.missed() || dig.reappeared()).count()));
+        }
+        row.put("failedDigs", digs.stream().filter(dig -> dig.missed() || dig.reappeared())
+                .filter(dig -> windows.values().stream().noneMatch(window -> dig.end() >= window[0] && dig.start() <= window[1])).count());
         var family = new TreeMap<String, Object>();
         costs.forEach((name, cost) -> family.put(name, Map.of("millisPerTick", cost[0] / 1e6 / ticks.size(), "calls", cost[1])));
         row.put("server", family);
@@ -429,7 +464,11 @@ public final class LoadLab {
         var wrong = factory.balance();
         grids.forEach(grid -> wrong.addAll(grid.balance()));
         pipes.forEach(line -> wrong.addAll(line.balance()));
+        // Held work takes its time. Otherwise a machine with work and power gets going within a few seconds.
+        if (phase.demand && phase.hold == 0) wrong.addAll(factory.stuck(120));
         row.put("imbalance", wrong);
+        // More than one level proves the comparators had something to follow.
+        row.put("comparatorLevels", grids.size() > 1 ? grids.get(1).readings : List.of());
         if (phase.name.equals("trouble")) row.put("events", events);
         if (!phase.name.startsWith("prime")) report.put(phase.name, row);
         System.out.println("Chronos load: " + new GsonBuilder().create().toJson(row));
@@ -464,6 +503,9 @@ public final class LoadLab {
         if (event.phase != TickEvent.Phase.START || active == null) return;
         active.tickStart = System.nanoTime();
         active.busyStart = active.clock.getCurrentThreadCpuTime();
+        active.collected = active.collecting();
+        active.spentBefore.clear();
+        active.costs.forEach((name, cost) -> active.spentBefore.put(name, cost[0]));
     }
 
     @SubscribeEvent(priority = EventPriority.LOWEST) public static void tick(TickEvent.ServerTickEvent event) throws IOException {
@@ -492,6 +534,7 @@ public final class LoadLab {
         if (lab.measuring) {
             lab.ticks.add(elapsed);
             lab.busy.add((lab.clock.getCurrentThreadCpuTime() - lab.busyStart) / 1e6);
+            lab.remember(elapsed, seconds);
             if (lab.server.getTickCount() % 10 == 0) {
                 lab.walked += lab.arena.travelled(lab.positions);
                 var status = MachineEngine.status(lab.world);
@@ -499,6 +542,8 @@ public final class LoadLab {
                 lab.waiting = Math.max(lab.waiting, status.getOrDefault("late.waiting", 0L).intValue());
             }
         } else if (seconds >= warm) lab.measure();
+        // The start of a phase needs a moment for its first reading.
+        if (seconds > 1) for (var grid : lab.grids) if (grid.metered()) grid.read(lab.server.getTickCount());
         if (lab.feeding) lab.factory.feed(phase.demand);
         if (lab.feeding) lab.shop.feed(phase.demand);
         if (phase.demand && lab.feeding && lab.server.getTickCount() % 10 == 0) lab.grids.forEach(LoadGrid::feed);

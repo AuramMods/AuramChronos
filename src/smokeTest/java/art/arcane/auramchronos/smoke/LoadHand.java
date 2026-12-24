@@ -41,7 +41,7 @@ import java.util.concurrent.locks.LockSupport;
 final class LoadHand extends SimpleChannelInboundHandler<Packet<?>> {
     private static final DefaultEventLoopGroup NETWORK = new DefaultEventLoopGroup(1, new io.netty.util.concurrent.DefaultThreadFactory("lab-network", true));
     private static SocketAddress address;
-    record Dig(String phase, double breakMillis, double ackMillis, boolean reappeared, boolean missed) {}
+    record Dig(String phase, long start, long end, double breakMillis, double ackMillis, boolean reappeared, boolean missed) {}
 
     final BlockPos stand;
     final List<BlockPos> wall = new ArrayList<>();
@@ -158,7 +158,7 @@ final class LoadHand extends SimpleChannelInboundHandler<Packet<?>> {
             if (!running) break;
             boolean missed = brokenAt == 0 || stopAck == 0;
             double first = startAck == 0 ? 5000 : millis(start, startAck), second = stopAck == 0 ? 5000 : millis(stop, stopAck);
-            if (phase.equals(LoadLab.phase())) digs.add(new Dig(phase, missed ? 5000 : millis(start, brokenAt), Math.max(first, second), reappeared, missed));
+            if (phase.equals(LoadLab.phase())) digs.add(new Dig(phase, start, System.nanoTime(), missed ? 5000 : millis(start, brokenAt), Math.max(first, second), reappeared, missed));
             // The server puts blocks back while no one aims at them.
             target = null;
             LockSupport.parkNanos(150_000_000);

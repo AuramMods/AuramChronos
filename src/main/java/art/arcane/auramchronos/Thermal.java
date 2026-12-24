@@ -195,9 +195,9 @@ public final class Thermal {
 
     /** The plain items and fluids in a machine's inputs. Anything with tags is asked about separately. */
     private record Kinds(Class<?> machine, List<Object> inputs) {
-        static Kinds of(Station machine) {
-            var slots = items(machine).getInputSlots();
-            var tanks = tanks(machine).getInputTanks();
+        static Kinds of(Station machine) { return of(machine.getClass(), items(machine).getInputSlots(), tanks(machine).getInputTanks()); }
+
+        static Kinds of(Class<?> machine, List<? extends IItemStackHolder> slots, List<? extends IFluidStackHolder> tanks) {
             var kinds = new Object[slots.size() + tanks.size()];
             int index = 0;
             for (var slot : slots) {
@@ -210,7 +210,7 @@ public final class Thermal {
                 if (!fluid.isEmpty() && fluid.getTag() != null) return null;
                 kinds[index++] = fluid.isEmpty() ? net.minecraft.world.level.material.Fluids.EMPTY : fluid.getFluid();
             }
-            return new Kinds(machine.getClass(), java.util.Arrays.asList(kinds));
+            return new Kinds(machine, java.util.Arrays.asList(kinds));
         }
     }
 
@@ -381,11 +381,13 @@ public final class Thermal {
             return new Question(edition, manager, inputs, fluids, outputs, results);
         }
         public boolean holds(Station machine, Question asked, boolean untouched) {
-            return asked.current() && (untouched || asked.matches(machine));
+            // A slot can be written without a word to the machine, so what it holds now is all that counts.
+            return asked.current() && asked.matches(machine);
         }
         public Interval commit(Station machine, Plan plan) {
             machine.auramchronos$desk().take(plan);
-            var kinds = Kinds.of(machine);
+            // Filed under what was asked. Every machine of this type will rely on it.
+            var kinds = Kinds.of(machine.getClass(), plan.asked.inputSlots, plan.asked.inputTanks);
             if (kinds != null && plan.asked.current()) shelf().put(kinds, plan);
             var next = step(machine);
             return next == null ? Interval.Rest.NEXT_TURN : next;

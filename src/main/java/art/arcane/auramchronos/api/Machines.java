@@ -28,6 +28,10 @@ public final class Machines {
          * Whether a landed answer still applies. By default any change to the machine since the question discards it.
          * A family whose answer depends on less should say so, or a machine that is fed every turn never gets one.
          */
+        /**
+         * Whether an answer still applies. {@code untouched} only knows about changes that were reported with
+         * {@code Inputs.change}. If anything can write to the machine directly, compare what it holds with {@code asked}.
+         */
         default boolean holds(Live live, State asked, boolean untouched) { return untouched; }
         default void subscribe(Live live, Interval.Handle handle) {}
     }

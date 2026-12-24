@@ -18,6 +18,7 @@ import com.google.common.primitives.Ints;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.material.Fluid;
 import net.minecraftforge.fluids.capability.IFluidHandler;
 import net.minecraftforge.items.IItemHandler;
@@ -460,6 +461,10 @@ public final class Buses {
         return ((HandlerStrategy<Object, ?>) reach.auramchronos$handling()).getFacade(neighbor);
     }
 
+    private static int together(IItemHandler items, int slots, java.util.function.IntSupplier transfer) {
+        return slots > 1 && items instanceof InvWrapper wrapper && wrapper.getInv() instanceof BlockEntity container ? Notices.together(container, transfer) : transfer.getAsInt();
+    }
+
     // Comparing a stack with a key can mean writing out what other mods attached to it, so no slot is compared twice.
     private static int first(IItemHandler items, AEItemKey key, int[] slots) {
         for (int index = 0; index < slots.length; index++) if (slots[index] < items.getSlots() && key.matches(items.getStackInSlot(slots[index]))) return index;
@@ -467,6 +472,10 @@ public final class Buses {
     }
 
     private static int take(IItemHandler items, AEItemKey key, int[] slots, int first, int wanted) {
+        return together(items, slots.length - first, () -> empty(items, key, slots, first, wanted));
+    }
+
+    private static int empty(IItemHandler items, AEItemKey key, int[] slots, int first, int wanted) {
         int total = 0;
         for (int index = first; index < slots.length && total < wanted; index++) {
             int slot = slots[index];
@@ -491,16 +500,19 @@ public final class Buses {
             if (room == 0) current.missed = true;
             return room;
         }
-        ItemStack stack = key.toStack(Ints.saturatedCast(amount));
-        int offered = stack.getCount();
-        for (int slot : slots) {
-            if (stack.isEmpty()) break;
-            if (slot < items.getSlots()) stack = items.insertItem(slot, stack, mode.isSimulate());
-        }
-        int accepted = offered - stack.getCount();
+        int offered = Ints.saturatedCast(amount), accepted = together(items, slots.length, () -> fill(items, key, slots, offered, mode.isSimulate()));
         if (accepted > 0) current.moved |= !mode.isSimulate();
         else if (offered > 0) current.missed = true;
         return accepted;
+    }
+
+    private static int fill(IItemHandler items, AEItemKey key, int[] slots, int offered, boolean simulate) {
+        ItemStack stack = key.toStack(offered);
+        for (int slot : slots) {
+            if (stack.isEmpty()) break;
+            if (slot < items.getSlots()) stack = items.insertItem(slot, stack, simulate);
+        }
+        return offered - stack.getCount();
     }
 
     // What an ordinary container would take, by its own rules, without making stacks to try it with.

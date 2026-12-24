@@ -38,8 +38,10 @@ final class LoadGrid {
     private final List<IOBusPart> buses = new ArrayList<>();
     private DriveBlockEntity drive;
     private QuantumBridgeBlockEntity far;
+    final java.util.Set<Integer> readings = new java.util.TreeSet<>();
     private ItemStack pair;
-    private int round;
+    private int round, misread;
+    private final int[] signals = new int[6];
     final Map<Item, Long> supplied = new HashMap<>(), collected = new HashMap<>();
 
     /** The store holds the drive. When it is another dimension from the floor, a quantum bridge joins the two. */
@@ -88,6 +90,8 @@ final class LoadGrid {
             floor.setBlock(pos.below(), Blocks.BARREL.defaultBlockState(), 3);
             bus(pos, Direction.DOWN, "export_bus", lane);
         }
+        // Only the few that are read. On every network they would make the original look slower than it usually is.
+        if (metered()) floor.setBlock(meter(), Blocks.COMPARATOR.defaultBlockState().setValue(net.minecraft.world.level.block.ComparatorBlock.FACING, Direction.WEST), 3);
         // Most of each target is taken up, so an export has to look for the few places that fit.
         for (int lane = 0; lane < LANES - 1; lane++) for (int slot = 0; slot < 20; slot++) target(lane).setItem(slot, new ItemStack(Items.STONE, 64));
     }
@@ -109,6 +113,18 @@ final class LoadGrid {
     boolean joined() { return drive.getMainNode().getGrid() == buses.get(0).getMainNode().getGrid(); }
 
     boolean ready() { return drive.getMainNode().isActive() && buses.stream().allMatch(bus -> bus.getMainNode().isActive()); }
+
+    boolean metered() { return seed > 0 && seed < 9; }
+
+    private BlockPos meter() { return origin.east(LANES).above(); }
+
+    /** The comparator beside the last source shows a level that source had in the last few turns, or it missed a change. */
+    void read(int turn) {
+        signals[turn % signals.length] = net.minecraft.world.inventory.AbstractContainerMenu.getRedstoneSignalFromContainer(source(LANES - 1));
+        int shown = ((net.minecraft.world.level.block.entity.ComparatorBlockEntity) floor.getBlockEntity(meter())).getOutputSignal();
+        if (java.util.Arrays.stream(signals).noneMatch(signal -> signal == shown)) misread++;
+        else readings.add(shown);
+    }
 
     void feed() {
         round++;
@@ -151,6 +167,7 @@ final class LoadGrid {
         }
         held.remove(Items.STONE);
         var wrong = new ArrayList<String>();
+        if (misread > 0) wrong.add("grid " + seed + " comparator was wrong on " + misread + " turns");
         for (var item : GOODS) {
             long in = supplied.getOrDefault(item, 0L), out = held.getOrDefault(item, 0L);
             if (in != out) wrong.add("grid " + seed + " " + item + ": " + in + " entered, " + out + " accounted for");
