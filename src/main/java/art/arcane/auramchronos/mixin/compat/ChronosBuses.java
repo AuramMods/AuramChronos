@@ -1,9 +1,6 @@
 package art.arcane.auramchronos.mixin.compat;
 
 import appeng.api.config.SchedulingMode;
-import appeng.api.networking.IGrid;
-import appeng.api.networking.IGridNode;
-import appeng.api.networking.ticking.TickRateModulation;
 import appeng.api.networking.security.IActionSource;
 import appeng.api.stacks.AEKey;
 import appeng.api.stacks.AEKeyType;
@@ -19,7 +16,6 @@ import art.arcane.auramchronos.MachineEngine;
 import art.arcane.auramchronos.api.Networks;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
-import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.sugar.Local;
 import com.llamalad7.mixinextras.sugar.ref.LocalIntRef;
 import org.spongepowered.asm.mixin.Final;
@@ -37,40 +33,11 @@ import java.util.Set;
 
 @Pseudo
 @Mixin(targets = "appeng.parts.automation.IOBusPart", remap = false)
-abstract class ChronosBuses implements BusPlans.Part, BusPlans.Worker {
+abstract class ChronosBuses implements BusPlans.Part {
     @Shadow protected abstract int availableSlots();
-    @Shadow protected abstract boolean canDoBusWork();
-    @Shadow protected abstract boolean isSleeping();
-    @Shadow protected abstract boolean doBusWork(IGrid grid);
     @Unique private final Networks.PartPlan<BusPlans.Plan> auramchronos$plans = new Networks.PartPlan<>();
-    @Unique private boolean auramchronos$moved;
     @Override public Networks.PartPlan<BusPlans.Plan> auramchronos$plans() { return auramchronos$plans; }
     @Override public int auramchronos$capacity() { return availableSlots(); }
-
-    @Override public boolean auramchronos$eligible() {
-        return MachineEngine.INSTALLED && !isSleeping() && canDoBusWork();
-    }
-
-    @Override public void auramchronos$begin(IGrid grid) {
-        BusPlans.enterOwnedCall();
-        try {
-            auramchronos$moved = doBusWork(grid);
-        } finally {
-            BusPlans.leaveOwnedCall();
-        }
-    }
-
-    @Override public boolean auramchronos$moved() { return auramchronos$moved; }
-
-    @WrapMethod(method = "tickingRequest")
-    private TickRateModulation auramchronos$work(IGridNode node, int elapsed,
-                                                 Operation<TickRateModulation> original) {
-        if (MachineEngine.INSTALLED) {
-            var result = BusPlans.work((IOBusPart) (Object) this);
-            if (result != null) return result;
-        }
-        return original.call(node, elapsed);
-    }
 
     @Inject(method = {"updateState", "onSettingChanged", "onNeighborChanged", "readFromNBT", "addToWorld"}, at = @At("HEAD"))
     private void auramchronos$invalidate(CallbackInfo callback) {

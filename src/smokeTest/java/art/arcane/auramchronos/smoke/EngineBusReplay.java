@@ -15,7 +15,6 @@ import appeng.api.stacks.KeyCounter;
 import appeng.blockentity.storage.DriveBlockEntity;
 import appeng.parts.automation.IOBusPart;
 import appeng.parts.automation.ImportBusPart;
-import art.arcane.auramchronos.BusPlans;
 import art.arcane.auramchronos.Thermal;
 import cofh.core.util.control.IReconfigurableTile;
 import cofh.core.util.control.ITransferControllableTile;
@@ -88,7 +87,6 @@ public final class EngineBusReplay {
     }
 
     public static void scan(boolean importing) {
-        if (BusPlans.engineOwnedCall()) return;
         if (active.get() instanceof IOBusPart part && importing == (part instanceof ImportBusPart)) EngineReplay.service(part, "body");
     }
 

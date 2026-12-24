@@ -1,9 +1,7 @@
 package art.arcane.auramchronos;
 
 import appeng.api.config.SchedulingMode;
-import appeng.api.networking.ticking.TickRateModulation;
 import appeng.api.stacks.AEKeyType;
-import appeng.api.networking.IGrid;
 import appeng.parts.automation.ExportBusPart;
 import appeng.parts.automation.IOBusPart;
 import appeng.parts.automation.ImportBusPart;
@@ -17,11 +15,8 @@ import java.util.Set;
 import static art.arcane.auramchronos.api.Operations.*;
 
 public final class BusPlans {
-    private static final ThreadLocal<Integer> OWNED_CALL = ThreadLocal.withInitial(() -> 0);
     private static final Key IMPORT = new Key(Kind.SERVICE, "ae2:import_bus", "filter-types");
     private static final Key EXPORT = new Key(Kind.SERVICE, "ae2:export_bus", "export-slots");
-    private static final Key IMPORT_WORK = new Key(Kind.SERVICE, "ae2:import_bus", "work");
-    private static final Key EXPORT_WORK = new Key(Kind.SERVICE, "ae2:export_bus", "work");
     private static final Traits HOOKS = new Traits(Clock.ELIGIBLE_CALL,
             Set.of(new Port("configuration", Direction.READ, Scope.LOCAL), new Port("grid", Direction.BOTH, Scope.NETWORK)),
             Set.of("part", "upgrades", "filter", "endpoint"), Set.of(Effect.MOVE_CURSOR),
@@ -37,22 +32,6 @@ public final class BusPlans {
         int auramchronos$capacity();
     }
 
-    public interface Worker {
-        boolean auramchronos$eligible();
-        void auramchronos$begin(IGrid grid);
-        boolean auramchronos$moved();
-    }
-
-    public static boolean engineOwnedCall() { return OWNED_CALL.get() > 0; }
-
-    public static void enterOwnedCall() { OWNED_CALL.set(OWNED_CALL.get() + 1); }
-
-    public static void leaveOwnedCall() {
-        int depth = OWNED_CALL.get() - 1;
-        if (depth <= 0) OWNED_CALL.remove();
-        else OWNED_CALL.set(depth);
-    }
-
     public record Plan(Networks.Slots slots, Set<AEKeyType> types) {}
 
     private record Request(IOBusPart part, Networks.Seat seat, IPartitionList filter, SchedulingMode mode) {}
@@ -62,26 +41,9 @@ public final class BusPlans {
 
     static void register(Machines machines) {
         var family = new Family<>("grid-automation", Selection.class, Plan.class, HOOKS, Selection::compile);
-        machines.variants(SCHEMA, java.util.List.of(IMPORT, EXPORT), Machines.Source.ADAPTED, family, new Planner());
-        var work = new Family<>("grid-automation-work", Boolean.class, Boolean.class, HOOKS, ready -> ready);
-        machines.register(SCHEMA, IMPORT_WORK, Machines.Source.ADAPTED, work,
-                Machines.Event.of(ImportBusPart.class, HOOKS, BusPlans::ready, BusPlans::run));
-        machines.register(SCHEMA, EXPORT_WORK, Machines.Source.ADAPTED, work,
-                Machines.Event.of(ExportBusPart.class, HOOKS, BusPlans::ready, BusPlans::run));
-    }
-
-    private static boolean ready(IOBusPart part) { return ((Worker) part).auramchronos$eligible(); }
-
-    private static void run(IOBusPart part, Boolean ready) {
-        if (ready) ((Worker) part).auramchronos$begin(part.getMainNode().getNode().getGrid());
-    }
-
-    public static TickRateModulation work(IOBusPart part) {
-        var worker = (Worker) part;
-        if (!worker.auramchronos$eligible()) return null;
-        var key = part instanceof ImportBusPart ? IMPORT_WORK : EXPORT_WORK;
-        if (!MachineEngine.dispatch(part.getLevel(), key, part)) return null;
-        return worker.auramchronos$moved() ? TickRateModulation.FASTER : TickRateModulation.SLOWER;
+        var planner = new Planner();
+        machines.register(SCHEMA, IMPORT, Machines.Source.ADAPTED, family, planner);
+        machines.register(SCHEMA, EXPORT, Machines.Source.ADAPTED, family, planner);
     }
 
     public static Plan select(IOBusPart part, IPartitionList filter, SchedulingMode mode) {
@@ -100,7 +62,8 @@ public final class BusPlans {
                 ((Controller) manager).auramchronos$generation(), config.auramchronos$revision());
         var plans = ((Part) part).auramchronos$plans();
         var cached = plans.lookup(seat);
-        if (cached != null && (importing || mode == SchedulingMode.DEFAULT)) return cached;
+        if (cached != null && (importing || mode == SchedulingMode.DEFAULT
+                && cached.slots().limit() == ((Part) part).auramchronos$capacity())) return cached;
         var request = new Request(part, seat, filter, mode);
         if (!MachineEngine.dispatch(part.getLevel(), key, request)) return null;
         return plans.lookup(seat);

@@ -1,11 +1,21 @@
 package art.arcane.auramchronos;
 
+import art.arcane.auramchronos.api.Machines;
 import art.arcane.auramchronos.api.Networks;
 import org.junit.Test;
 
 import static org.junit.Assert.*;
 
 public class PartPlanTest {
+    @Test public void bothDirectionsResolveAsDistinctServices() {
+        var machines = new Machines();
+        BusPlans.register(machines);
+        var catalog = machines.resolve(1);
+        assertTrue(catalog.rejected().toString(), catalog.rejected().isEmpty());
+        assertEquals(java.util.Set.of("filter-types", "export-slots"), catalog.ports().keySet().stream()
+                .map(key -> key.operation()).collect(java.util.stream.Collectors.toSet()));
+    }
+
     private static Networks.Seat seat(Object[] owners, long session, long grid, long revision) {
         return new Networks.Seat(owners[0], owners[1], owners[2], owners[3], owners[4], owners[5], session, grid, revision);
     }

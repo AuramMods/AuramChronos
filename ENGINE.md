@@ -1,10 +1,47 @@
 # Simulation engine progress
 
 Run the pack's `scripts/chronos.py <production-jar> --demo` with the matching
-smoke jar beside it. It writes `vanilla.json` and `engine.html` in the first
+smoke jar beside it. It writes `vanilla.json`, `operations.json` and `engine.html` in the first
 server directory. See the [lab guide](https://github.com/AuramMods/Auram/blob/main/docs/CHRONOS_LAB.md)
-for the minimal Forge comparison. The engine stays opt-in. The candidate and
-the pack's installed jar both report 1.0.1 but have different contents.
+for the minimal Forge comparison. The engine stays opt-in.
+
+## Thermal and AE2, 1.0.2
+
+The inline acceptance run on Auram `0a1e0e1e` used 641 mods, Java 17, Forge
+47.4.10, Thermal Expansion 11.0.1.29 and AE2 15.4.10. The pre-version build
+was `0bad4ebf9c53` (smoke `a546b2d5e412`), not the published 1.0.1 jar.
+These are operation counts over 404 matched turns per pass, not TPS.
+
+* `EngineThermalReplay` and `EngineThermalMatrix` finished products on all
+  14 metered processors. Bound calls fell from 5,656 to 118, original
+  `tickServer` entries from 5,656 to zero and start checks from 402 to 48.
+  Both passes delivered 16 completions. The fixtures check intermediate FE,
+  tanks, inventories, progress, RNG draws, control and augment changes.
+  `EngineThermalLine` separately runs 256 centrifuges in four chunks,
+  replaces one and tests automatic transfers between barrels.
+* `EngineBusReplay` and `EngineGridReplay` join an Overworld drive to a
+  Nether centrifuge and refinery. Two alliums became six dye for 3,200 FE.
+  Between disconnect and relink the centrifuge spent 800 FE locally and the
+  second flower stayed remote. One bucket of sap became 500 mB each of syrup
+  and water for 4,000 FE. The competing importers returned 16 tagged diamonds.
+  Bus and charger draws matched at 19 and 85,600 AE respectively.
+* AE2 made the same 29 export, 58 import and 39 charger requests in each
+  pass. Default-order slot plans reduced item/fluid key reads from 385/143
+  to 44/8. Each of the 15 compilations also scanned the raw slot array up
+  to the current capacity. One round-robin request used native order.
+  Import filter enumerations fell from 36/11 to 14/4, including compilation.
+  Charger work calls fell from 39 to 31. Neither direction bypasses AE2's
+  pulse consumption, sleep checks, adaptive scheduling or transactions.
+* `EngineModLifecycle` checks the original ticker and active-state callbacks
+  alongside FE and identity. A transition that changes the block state can
+  run without leaving a pending interval. An interval alone cannot prove
+  which path ran. `EngineChunkReplay` checks detach and resume, and
+  `EngineLifecycle` checks reload, save and native recovery.
+
+Coverage is limited to these operations. Creative or zero-rate supplies,
+the crafter, dynamos, ducts and foreign subclasses stay native. The pack
+uses infinite channels. The replay tests loss of power and connectivity,
+not finite-channel saturation, autocrafting CPUs or arbitrary addons.
 
 ## Vanilla acceptance, December 20, 2026
 
@@ -92,10 +129,10 @@ mod's subclass.
 | Commands and archaeology | `EngineSelectedReplay`, same pair. Two impulse and 15 repeat selections, conditional chain success and reset, repeat shutoff and a non-operator access check. Sand and gravel each had nine selected checks. Matched rejected strokes, dust decay, resumption, a single emerald per site and a separate fall. No original decision bodies on these paths in engine mode. | Keep command authorization, execution, chain guards, loot, completion and gravity on the host. Only the fresh isolated flat fixture enables commands. |
 | Dense arrivals and production | `EngineIntakeReplay`, pack `12a9a6b3`: 160 hoppers across four chunks, 64,640 → 178 visits, no original bodies. Inline and workers matched the four cross-chunk pickups and barrel deliveries. Four worker-built section masks eliminated 25,592 candidates in 320 queries. In the same run, 811 production advances used 35 batches. Five arrival pairs and five production pairs overlapped across threads and chunks. | The owner copied 320 bounds. Across area watches it indexed 358 entries and made 5,146 exact tests. Movement, not sleeping hoppers, triggers lookups. Membership changes invalidate masks. Unavailable answers take the flat path. |
 | Game events | `Machines.Event` drives stone/wood button transitions, indexed carried slots plus dynamic overflow, and dropped-item merge transactions. `EngineEventReplay` matched Forge and Auram (`chronos-b_u3vkvq`): two scheduled releases, 32 inventory passes including BigInventory, one merge with pickup delay, pickup and expiry. | Host retains scheduled selection, item eligibility, callbacks and movement. |
-| Thermal Expansion | `Buffered` limits stable production to local FE and completion. `EngineThermalReplay` in Auram (`chronos-9bgr0gek`) matched all 404 turns: four-step fuel stall, refill, simulated capacity 3 then 4 rates across step four, ingot and 375 mB water. Furnace 12 visits, crucible 8, twelve idle siblings 1 each. Original bodies 5,656 → 0. | Charging is a live service. Creative/zero-rate and the distinct crafter loop stay native. Test productive recipes on more siblings and through remote sources. |
+| Thermal Expansion | `Buffered` stops before the local FE or completion boundary. All 14 processors have productive witnesses in the 1.0.2 matrix. | Charging, transfer cadence, recipe callbacks and chance rolls stay on the owner. |
 | Farmer's Delight | `EngineKitchenReplay` matched 404 turns in Auram (`chronos-fj5uqr_n`): interrupted heat, stew held until a bowl arrived, two stove meals, a spill and skillet completion. Pot, stove and skillet visits went from 404/393/404 to 7/9/5, original bodies from 1,201 to zero. The unlit stove earned no time. | Custom recipes and blocked serving retain the required live service. |
 | Shared resources | `Networks.alias`, `MachineNetwork` and `Topology` join directional hopper subscriptions to canonical live resources. `EngineAliasReplay` in Auram (`chronos-x6odh024`) matched 404 turns in 23 hopper visits, delivering five iron and three gold via Entangled. Simulated insertion, cached write, relink, unbind, replacement and missing chunk all passed. | Unknown or incomplete paths require the real transfer attempt. |
-| AE2 | `Networks.shared` follows the AE2 tick manager and non-local connections. `EngineGridReplay` matched formed Overworld/Nether rings, 300 connected turns, remote refill, disconnection, demand isolation and reconnection. 7,272 → 189 bridge visits. `MachineEngine.prepare` uses component demand and validates the group on return. | AE2 still owns device cadence, transactions and grid energy. |
+| AE2 | `Networks.shared` follows the tick manager and formed quantum links. `Networks.PartPlan` reuses import type sets and default export slot masks by exact seat and generation. The linked replay matched 300 connected turns and reduced bridge visits from 7,272 to 198. | AE2 owns cadence, live endpoints, permissions, transactions and grid energy. |
 
 ## Earlier example and regression baseline
 
