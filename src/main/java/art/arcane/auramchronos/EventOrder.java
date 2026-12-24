@@ -83,7 +83,7 @@ class EventOrder<Entry> extends AbstractList<Entry> {
         private Runnable effect;
         private Listener listener;
         private int services;
-        private boolean pending = true;
+        private boolean pending = true, answered;
 
         Ticket(long chunk, Interval interval) {
             this.slot = current;
@@ -260,6 +260,22 @@ class EventOrder<Entry> extends AbstractList<Entry> {
         for (var ticket : List.copyOf(scheduled.values())) ticket.invalidate("reset");
     }
 
+    /** Returns a waiting slot to the pass because its answer arrived. The slot keeps watching its inputs until its turn. */
+    void answer(Interval.Handle handle) {
+        var ticket = (Ticket) handle;
+        if (!ticket.pending) return;
+        ticket.answered = true;
+        ready.put(ticket.slot.order(), ticket.slot);
+    }
+
+    /** Ends the current slot's wait. False when an input changed first, or nothing was waiting. */
+    @SuppressWarnings("unchecked") boolean collect(Interval.Handle handle) {
+        var ticket = (Ticket) handle;
+        if (ticket == null || !ticket.pending || !ticket.answered || ticket.slot != current) return false;
+        ticket.invalidate("answer");
+        return true;
+    }
+
     void listen(Listener listener) { scheduled.get(current).listener = listener; }
 
     Entry current() { return current == null ? null : current.value(); }
@@ -324,7 +340,7 @@ class EventOrder<Entry> extends AbstractList<Entry> {
                         return false;
                     }
                     var service = scheduled.get(next);
-                    if (service == null) return true;
+                    if (service == null || service.answered) return true;
                     cursor = next.order();
                     next = null;
                     current = null;

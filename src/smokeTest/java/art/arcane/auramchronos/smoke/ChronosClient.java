@@ -118,6 +118,13 @@ public final class ChronosClient {
         Minecraft client = Minecraft.getInstance();
         if (Boolean.getBoolean("lab.engineSwitch")) observeMenu(client);
         if (Boolean.getBoolean("lab.interact") || BoxMenuReplay.ENABLED) ChronosInteraction.tick(client);
+        if (ClientWatch.ENABLED) {
+            try {
+                ClientWatch.tick(client);
+            } catch (java.io.IOException problem) {
+                throw new java.io.UncheckedIOException(problem);
+            }
+        }
         if (Files.exists(Path.of("chronos-pass.txt"))) {
             client.stop();
             return;

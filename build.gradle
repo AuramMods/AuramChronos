@@ -19,6 +19,7 @@ sourceSets {
     }
 }
 configurations.smokeTestAnnotationProcessor.extendsFrom(configurations.annotationProcessor)
+configurations { bundled }
 tasks.named('processSmokeTestResources', ProcessResources) {
     inputs.property 'mod_version', mod_version
     filesMatching('META-INF/mods.toml') { expand mod_version: project.version }
@@ -54,6 +55,9 @@ dependencies {
     compileOnly('auram.pack:entangled-1.3.20-forge-mc1.20.4:5d63ceb4d526bf63ec93775c47fd5b62f420a0a8') { transitive = false }
     compileOnly('auram.pack:supermartijn642corelib-1.1.25a-forge-mc1.20.1:5d63ceb4d526bf63ec93775c47fd5b62f420a0a8') { transitive = false }
     compileOnly('auram.pack:appliedenergistics2-forge-15.4.10:5d63ceb4d526bf63ec93775c47fd5b62f420a0a8') { transitive = false }
+    compileOnly('auram.pack:Mekanism-1.20.1-10.4.16.80:5d63ceb4d526bf63ec93775c47fd5b62f420a0a8') { transitive = false }
+    bundled('auram.pack:thermal_foundation-1.20.1-11.0.6.70:5d63ceb4d526bf63ec93775c47fd5b62f420a0a8') { transitive = false }
+    compileOnly(files(provider { configurations.bundled.collect { zipTree(it).matching { include 'META-INF/jarjar/thermal_core-*.jar' }.files }.flatten() }))
     smokeTestCompileOnly('auram.pack:AuramAdapt-3.0.7:4a9b05e974e5f605c9b660c472aa65bc068ac683') { transitive = false }
     testImplementation 'junit:junit:4.13.2'
 }

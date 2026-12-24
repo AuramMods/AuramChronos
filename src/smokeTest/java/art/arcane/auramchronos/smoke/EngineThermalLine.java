@@ -87,7 +87,7 @@ final class EngineThermalLine {
             }
         }
         if (!enabled) baseline.add(state.toString());
-        else if (!baseline.get(turn - 1).contentEquals(state))
+        else if (EngineReplay.EXACT && !baseline.get(turn - 1).contentEquals(state))
             throw new AssertionError("Concurrent Thermal turn " + turn + ": " + baseline.get(turn - 1) + " vs " + state);
         if (turn == 404 && (!source.isEmpty() || destination.countItem(Items.MAGENTA_DYE) != 6 || conveyor.getEnergyStorage().getStored() != 0))
             throw new AssertionError("Thermal auto-transfer: " + state.substring(0, state.indexOf("|")));

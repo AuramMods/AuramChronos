@@ -60,8 +60,18 @@ public final class Operations {
     public interface Sleep<Input> extends Behavior<Input, Boolean> {}
     public interface Advance<Input, Delta> extends Behavior<Input, Delta> {}
     public interface Kernel<Input, Result> extends Behavior<Input, Result> {}
+    /**
+     * PROMPT behaviors are cheap exact arithmetic and run where they are asked. PATIENT ones are heavy. Workers
+     * answer them, the asker waits, and an answer still counts when it is late as long as its inputs did not change.
+     */
+    public enum Pace { PROMPT, PATIENT }
     public record Family<Input, Result>(String name, Class<Input> input, Class<Result> result,
-                                        Traits minimum, Behavior<Input, Result> behavior) {}
+                                        Traits minimum, Behavior<Input, Result> behavior, Pace pace) {
+        public Family(String name, Class<Input> input, Class<Result> result, Traits minimum, Behavior<Input, Result> behavior) {
+            this(name, input, result, minimum, behavior, Pace.PROMPT);
+        }
+        public boolean patient() { return pace == Pace.PATIENT; }
+    }
     public interface Binding<Live, Input, Result> {
         Class<Live> type();
         String reject(Live live);

@@ -46,6 +46,7 @@ public final class MachineEngine extends EventOrder<TickingBlockEntity> {
     // A normal launch prepares adapters for loaded chunks. Only an explicit false opts out of hooks.
     public static final boolean INSTALLED = Boolean.parseBoolean(System.getProperty("auramchronos.engine", "true"));
     private static final Map<MinecraftServer, Session> servers = new java.util.concurrent.ConcurrentHashMap<>();
+    private static final int FAILURE_LIMIT = 3;
     private static final PredictionLane.Source ARRIVALS = new PredictionLane.Source("ARRIVALS", PredictionLane.Purpose.LIVE);
     private final ServerLevel world;
     private final boolean sable = ModList.get().isLoaded("sable");
@@ -59,6 +60,23 @@ public final class MachineEngine extends EventOrder<TickingBlockEntity> {
     private final Inputs.Changes clearDay = new Inputs.Changes();
     private long skyChecks;
     private final Map<Operations.Key, Long> hosted = new HashMap<>();
+    private final Map<Interval.Handle, Question> questions = new java.util.IdentityHashMap<>();
+
+    /** One machine waiting for one answer. Feeding it does not end the wait. Removing, reloading or unloading it does. */
+    private static final class Question {
+        final Machines.Port<?, ?, ?> port;
+        final Machines.Catalog catalog;
+        final long lifetime;
+        long revision;
+        Object asked, action;
+        PredictionLane.Request<?, ?> request;
+
+        Question(Machines.Port<?, ?, ?> port, Machines.Catalog catalog, long lifetime) {
+            this.port = port;
+            this.catalog = catalog;
+            this.lifetime = lifetime;
+        }
+    }
 
     public interface Order {
         List<TickingBlockEntity> auramchronos$order();
@@ -82,9 +100,10 @@ public final class MachineEngine extends EventOrder<TickingBlockEntity> {
 
     private static final class Session {
         final Machines definitions = new Machines();
-        final EntityModels entities = INSTALLED ? new EntityModels(definitions) : null;
         MachineNetwork network = new MachineNetwork();
         final Set<String> disabled = new HashSet<>();
+        final Map<Operations.Key, Integer> failures = new HashMap<>();
+        final Map<String, PredictionLane.Source> sources = new HashMap<>();
         final boolean authored;
         Machines.Catalog catalog;
         boolean enabled;
@@ -92,7 +111,20 @@ public final class MachineEngine extends EventOrder<TickingBlockEntity> {
         long mode;
 
         boolean allows(Machines.Port<?, ?, ?> port) {
-            return enabled && port != null && !disabled.contains(port.family().name());
+            return enabled && port != null && !disabled.contains(port.family().name())
+                    && (failures.isEmpty() || failures.getOrDefault(port.key(), 0) < FAILURE_LIMIT);
+        }
+
+        PredictionLane.Source source(Machines.Port<?, ?, ?> port) {
+            return sources.computeIfAbsent(port.family().name(), name -> new PredictionLane.Source(name, PredictionLane.Purpose.LIVE));
+        }
+
+        // A machine whose question cannot be answered off the server thread goes back to its own ticker.
+        void failed(Machines.Port<?, ?, ?> port, String reason) {
+            // An authored machine has no other ticker. It keeps asking, and the lane has already logged why.
+            if (port.source() == Machines.Source.AUTHORED) return;
+            if (failures.merge(port.key(), 1, Integer::sum) == FAILURE_LIMIT) com.mojang.logging.LogUtils.getLogger()
+                    .error("Chronos returned {} to its own ticker: {}", port.key(), reason);
         }
 
         Session() {
@@ -114,11 +146,6 @@ public final class MachineEngine extends EventOrder<TickingBlockEntity> {
         return session;
     }
 
-    static EntityModels entities(MinecraftServer server) {
-        var session = servers.get(server);
-        return session == null ? null : session.entities;
-    }
-
     static Machines.Catalog catalog(MinecraftServer server) { return servers.get(server).catalog; }
 
     static EngineTrace trace(Level world) {
@@ -127,16 +154,18 @@ public final class MachineEngine extends EventOrder<TickingBlockEntity> {
         return runtime == null ? null : runtime.trace;
     }
 
-    static boolean active(MinecraftServer server, Operations.Bound<?, ?, ?> operation) {
+    /** Decisions that belong to players and mobs rather than to a block. They can be switched off by name while diagnosing. */
+    private static final List<String> SERVICES = List.of("play", "route", "sight", Lookups.FAMILY, Freight.FAMILY, Spawning.FAMILY);
+
+    static boolean allows(MinecraftServer server, String service) {
         var session = servers.get(server);
-        if (session == null || !session.enabled) return false;
-        var port = session.catalog.ports().get(operation.key());
-        return session.allows(port) && port.fields() instanceof Machines.Product<?, ?, ?> product && product.operation() == operation;
+        return session != null && session.enabled && !session.disabled.contains(service);
     }
 
     static Map<String, Boolean> families(MinecraftServer server) {
         var session = servers.get(server);
         var families = new java.util.TreeMap<String, Boolean>();
+        if (session != null) for (var name : SERVICES) families.put(name, !session.disabled.contains(name));
         if (session != null) session.catalog.ports().values().forEach(port -> {
             if (port.source() != Machines.Source.TOPOLOGY) {
                 String name = port.family().name();
@@ -229,7 +258,7 @@ public final class MachineEngine extends EventOrder<TickingBlockEntity> {
             }
             var currentEngine = engine(world);
             if (currentEngine != null && currentEngine.transition(current, target, pos, state)) return;
-            change(target);
+            retire(target);
             if (original != null) original.tick(world, pos, state, target);
             else current.transition(target);
         };
@@ -263,7 +292,19 @@ public final class MachineEngine extends EventOrder<TickingBlockEntity> {
         if (runtime != null) {
             counts.put("workers", (long) runtime.workers());
             runtime.production.counts().forEach((key, count) -> counts.put("production." + key, count));
-            runtime.entityCounts(counts);
+            runtime.routes().refusals().forEach((reason, count) -> counts.put("route.native." + reason, (long) count));
+            Lookups.refusals().forEach((reason, count) -> counts.put("recipe.native." + reason, (long) count));
+            var backlog = runtime.lane().backlog();
+            counts.put("late.waiting", (long) backlog.waiting());
+            counts.put("late.out", (long) backlog.out());
+            counts.put("late.oldest", (long) backlog.oldest());
+            backlog.costs().forEach((family, cost) -> {
+                counts.put("late." + family + ".asked", cost.asked());
+                counts.put("late." + family + ".landed", cost.landed());
+                counts.put("late." + family + ".cancelled", cost.cancelled());
+                counts.put("late." + family + ".laneNanos", cost.laneNanos());
+                counts.put("late." + family + ".kernelNanos", cost.kernelNanos());
+            });
         }
         engine.hosted.forEach((key, count) -> counts.merge("event." + key.operation(), count, Long::sum));
         return counts;
@@ -302,9 +343,12 @@ public final class MachineEngine extends EventOrder<TickingBlockEntity> {
 
     public static void reload(MinecraftServer server) {
         settleAll(server);
+        Lookups.forget();
+        if (ModList.get().isLoaded("mekanism")) Freight.forget();
         var session = servers.get(server);
         if (session != null) {
             session.network = new MachineNetwork();
+            session.failures.clear();
             session.catalog = session.definitions.resolve(session.catalog.generation() + 1);
         }
     }
@@ -333,7 +377,7 @@ public final class MachineEngine extends EventOrder<TickingBlockEntity> {
         var group = network.group(target);
         if (group != null && group.rejection() != null) return null;
         var pos = target.getBlockPos();
-        var area = new PredictionLane.Area(world.dimension().location().toString(), pos.getX() >> 4, pos.getZ() >> 4);
+        var area = Chronos.area(world, pos);
         return runtime.production.stage(area, world.getServer().getTickCount() + 1, group == null ? 0 : group.priority(),
                 Chronos.distance(world, pos), evolution, from, through,
                 () -> handle.pending() && session.enabled && slot.auramchronos$subject() == target && !target.isRemoved()
@@ -376,7 +420,20 @@ public final class MachineEngine extends EventOrder<TickingBlockEntity> {
         var mode = session.mode;
         var trace = trace(world);
         long start = trace == null ? 0 : System.nanoTime();
-        var interval = port.transition(entity, trace == null ? null : trace::refused);
+        Interval interval;
+        var runtime = port.family().patient() ? Chronos.owner(world.getServer()) : null;
+        if (runtime != null && runtime.workers() > 0) {
+            String reason = port.reject(entity);
+            if (reason != null) {
+                if (trace != null) trace.refused(port.key(), reason);
+                return port.source() == Machines.Source.AUTHORED;
+            }
+            interval = proceed(port, entity, machine, runtime);
+            if (interval == null) {
+                ask(port, entity, machine, pos, runtime);
+                return true;
+            }
+        } else interval = port.transition(entity, trace == null ? null : trace::refused);
         var listener = trace == null ? null : trace.transition(entity, port, interval, session.network, start);
         if (interval == null) return port.source() == Machines.Source.AUTHORED;
         if (interval != Interval.Rest.NEXT_TURN && mode == session.mode && generation == session.catalog && !entity.isRemoved()
@@ -390,6 +447,57 @@ public final class MachineEngine extends EventOrder<TickingBlockEntity> {
             port.subscribe(entity, handle);
         }
         return true;
+    }
+
+    private Interval proceed(Machines.Port<?, ?, ?> port, BlockEntity entity, Access machine, Chronos runtime) {
+        var handle = machine.auramchronos$interval();
+        var question = handle == null ? null : questions.get(handle);
+        if (question == null || !collect(handle) || question.action == null || question.port != port
+                || question.catalog != session.catalog || question.lifetime != machine.auramchronos$lifetime()
+                || !port.holds(entity, question.asked, question.revision == machine.auramchronos$revision())) return port.step(entity);
+        long start = System.nanoTime();
+        try {
+            return port.commit(entity, question.action);
+        } finally {
+            runtime.lane().applied(session.source(port), System.nanoTime() - start);
+        }
+    }
+
+    private void ask(Machines.Port<?, ?, ?> port, BlockEntity entity, Access machine, BlockPos pos, Chronos runtime) {
+        var handle = schedule(ChunkPos.asLong(pos), Interval.Rest.UNTIL_INPUT);
+        var question = new Question(port, session.catalog, machine.auramchronos$lifetime());
+        machine.auramchronos$interval(handle);
+        questions.put(handle, question);
+        handle.onRelease(() -> {
+            questions.remove(handle);
+            if (machine.auramchronos$interval() == handle) machine.auramchronos$interval(null);
+            if (question.request != null) question.request.cancel();
+        });
+        var group = session.network.group(entity);
+        var area = Chronos.area(world, pos);
+        int tick = world.getServer().getTickCount();
+        question.request = request(runtime.lane(), port, entity, machine, question, handle,
+                new PredictionLane.Priority(area, tick, group == null ? 0 : group.priority(), Chronos.distance(world, pos), session.source(port)), tick);
+    }
+
+    private <State, Action> PredictionLane.Request<State, Action> request(PredictionLane lane, Machines.Port<?, State, Action> port,
+            BlockEntity entity, Access machine, Question question, Interval.Handle handle, PredictionLane.Priority priority, int tick) {
+        var owner = session;
+        return lane.request(priority, tick, port.family().behavior(), () -> {
+            question.revision = machine.auramchronos$revision();
+            var state = port.read(entity);
+            question.asked = state;
+            return state;
+        }, answer -> {
+            if (answer.failure() == null) {
+                if (!owner.failures.isEmpty()) owner.failures.remove(port.key());
+                question.action = answer.value();
+                answer(handle);
+                return;
+            }
+            if (!answer.failure().equals("closed")) owner.failed(port, answer.failure());
+            handle.invalidate();
+        });
     }
 
     private static final class Plots {
@@ -447,6 +555,22 @@ public final class MachineEngine extends EventOrder<TickingBlockEntity> {
     }
 
     public static void change(Object target) {
+        if (INSTALLED && target instanceof Access access) {
+            dirty(target);
+            var handle = access.auramchronos$interval();
+            if (handle == null || waiting(target, handle)) return;
+            access.auramchronos$interval(null);
+            handle.invalidate();
+        }
+    }
+
+    private static boolean waiting(Object target, Interval.Handle handle) {
+        var engine = target instanceof BlockEntity machine ? engine(machine.getLevel()) : null;
+        return engine != null && !engine.questions.isEmpty() && engine.questions.containsKey(handle);
+    }
+
+    /** Ends a machine's interval and any question it asked, because this object is leaving or being replaced. */
+    public static void retire(Object target) {
         if (INSTALLED && target instanceof Access access) {
             dirty(target);
             var handle = access.auramchronos$interval();

@@ -11,7 +11,6 @@ import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
 
 public final class FurnaceServices {
-    public static final boolean SHARED_RECIPES = ModList.get().isLoaded("fastsuite") || ModList.get().isLoaded("recipeessentials");
     private static final MethodHandle VAPOR = vapor();
 
     private static MethodHandle vapor() {
@@ -25,7 +24,7 @@ public final class FurnaceServices {
         }
     }
 
-    public static boolean recurring(boolean cooking) { return SHARED_RECIPES || cooking && VAPOR != null; }
+    public static boolean recurring(boolean cooking) { return cooking && VAPOR != null; }
 
     public static void publish(AbstractFurnaceBlockEntity machine, boolean cooking) {
         if (VAPOR == null) return;

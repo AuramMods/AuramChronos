@@ -563,7 +563,7 @@ public class PredictionLaneTest {
         var both = new CountDownLatch(2);
         var first = new CountDownLatch(1);
         var second = new CountDownLatch(1);
-        var lane = new PredictionLane(new Limits(2, 2, 200, 3, 1, Long.MAX_VALUE));
+        var lane = new PredictionLane(new Limits(3, 2, 200, 3, 1, Long.MAX_VALUE));
         var slow = lane.offer(1, 1, area(1), 100, input -> hold(both, first), () -> 1);
         var fast = lane.offer(2, 1, area(2), 100, input -> hold(both, second), () -> 2);
         lane.dispatch();

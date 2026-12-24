@@ -64,18 +64,9 @@ public final class ChronosCommands {
         root.then(literal("workers").then(argument("count", IntegerArgumentType.integer(0, ChronosPreferences.MAX_WORKERS))
                 .executes(context -> change(context.getSource(), null, null,
                         limits -> limits.withWorkers(IntegerArgumentType.getInteger(context, "count")), null))));
-        root.then(literal("ground-burst").then(argument("enabled", BoolArgumentType.bool()).executes(context -> {
-            burst(context.getSource().getServer(), BoolArgumentType.getBool(context, "enabled"));
-            return status(context.getSource());
-        })));
-        root.then(literal("ground-memo").then(argument("enabled", BoolArgumentType.bool()).executes(context -> {
-            memo(context.getSource().getServer(), BoolArgumentType.getBool(context, "enabled"));
-            return status(context.getSource());
-        })));
         for (Mode mode : Mode.values()) {
             var command = literal(mode.name().toLowerCase(Locale.ROOT)).executes(context -> change(context.getSource(), null, mode, null, null));
             for (Site site : Site.values()) {
-                if (site == Site.ROUTES && mode != Mode.OFF && mode != Mode.SHADOW) continue;
                 var selection = literal(site.name().toLowerCase(Locale.ROOT))
                         .executes(context -> change(context.getSource(), site, mode, null, null));
                 command.then(selection);

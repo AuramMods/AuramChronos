@@ -19,6 +19,16 @@ public final class Machines {
         default String reject(Live live) { return null; }
         State read(Live live);
         Interval commit(Live live, Action action);
+        /**
+         * Runs one step of a patient family from what it already knows, or returns null when the next step needs a
+         * worker's answer. The machine then waits, unsubscribed, until the answer lands.
+         */
+        default Interval step(Live live) { return null; }
+        /**
+         * Whether a landed answer still applies. By default any change to the machine since the question discards it.
+         * A family whose answer depends on less should say so, or a machine that is fed every turn never gets one.
+         */
+        default boolean holds(Live live, State asked, boolean untouched) { return untouched; }
         default void subscribe(Live live, Interval.Handle handle) {}
     }
 
@@ -40,18 +50,6 @@ public final class Machines {
         }
     }
 
-    public record Product<Live, State, Action>(Bound<Live, State, Action> operation) implements Event<Live, State, Action> {
-        public Class<Live> type() { return operation.binding().type(); }
-        public Traits hooks() { return operation.traits(); }
-        public String reject(Live live) { return operation.inspect(live); }
-        public State read(Live live) { return operation.binding().capture(live); }
-        public void apply(Live live, Action result) { operation.binding().apply(live, result); }
-    }
-
-    public <Live, State, Action> void product(int schema, Bound<Live, State, Action> operation) {
-        variant(schema, operation.key(), null, Source.ADAPTED, operation.family(), operation.traits(), new Product<>(operation));
-    }
-
     public record Port<Live, State, Action>(Key key, Source source, Family<State, Action> family,
                                              Traits traits, Fields<Live, State, Action> fields) {
         public String reject(Object live) {
@@ -69,10 +67,22 @@ public final class Machines {
                 if (refusal != null) refusal.accept(key, reason);
                 return null;
             }
-            Live live = fields.type().cast(target);
-            var state = family.input().cast(fields.read(live));
-            var action = family.result().cast(family.behavior().compute(state));
-            return java.util.Objects.requireNonNull(fields.commit(live, action), "Missing interval for " + key);
+            var ready = step(target);
+            return ready != null ? ready : commit(target, family.result().cast(family.behavior().compute(read(target))));
+        }
+
+        /** The step a patient machine can take now, or null when it has to ask. Prompt families always ask inline. */
+        public Interval step(Object target) { return family.patient() ? fields.step(fields.type().cast(target)) : null; }
+
+        public State read(Object target) { return family.input().cast(fields.read(fields.type().cast(target))); }
+
+        public boolean holds(Object target, Object asked, boolean untouched) {
+            return fields.holds(fields.type().cast(target), family.input().cast(asked), untouched);
+        }
+
+        public Interval commit(Object target, Object action) {
+            // This runs on every step of every machine, so the message is only put together when there is something to say.
+            return java.util.Objects.requireNonNull(fields.commit(fields.type().cast(target), family.result().cast(action)), () -> "Missing interval for " + key);
         }
 
         public void subscribe(Object live, Interval.Handle handle) {

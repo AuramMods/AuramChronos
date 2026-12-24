@@ -7,6 +7,14 @@ import art.arcane.auramchronos.api.Interval;
 import cofh.core.util.control.IRedstoneControllableTile;
 import cofh.lib.common.inventory.ItemStorageCoFH;
 import cofh.lib.util.TimeTracker;
+import cofh.thermal.lib.util.recipes.IMachineInventory;
+import cofh.thermal.lib.util.recipes.internal.IMachineRecipe;
+import cofh.thermal.lib.util.recipes.internal.IRecipeCatalyst;
+import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import com.llamalad7.mixinextras.sugar.Local;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntityTicker;
 import org.spongepowered.asm.mixin.Final;
@@ -15,9 +23,12 @@ import org.spongepowered.asm.mixin.Pseudo;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Coerce;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
+
+import java.util.List;
 
 @Pseudo
 @Mixin(targets = "cofh.core.common.block.EntityBlockCoFH", remap = false)
@@ -69,6 +80,29 @@ abstract class ChronosThermal implements Thermal.Station {
     @Shadow protected abstract void processOff();
     @Shadow protected abstract void updateActiveState(boolean previous);
     @Shadow protected abstract void chargeEnergy();
+    @Shadow protected abstract boolean validateInputs();
+    @Shadow protected IMachineRecipe curRecipe;
+    @Shadow protected IRecipeCatalyst curCatalyst;
+    @Shadow protected List<Integer> itemInputCounts;
+    @Shadow protected List<Integer> fluidInputCounts;
+    @Shadow protected boolean secondaryNullFeature;
+    @Unique private final Thermal.Desk auramchronos$desk = new Thermal.Desk();
+
+    @Override public Thermal.Desk auramchronos$desk() { return auramchronos$desk; }
+    @Override public boolean auramchronos$forgivesSecondary() { return secondaryNullFeature; }
+    @Override public void auramchronos$adopt(IMachineRecipe recipe, IRecipeCatalyst catalyst) {
+        curRecipe = recipe;
+        curCatalyst = catalyst;
+        if (recipe == null) return;
+        // Thermal rolls for the catalyst here, so the roll stays on the server thread.
+        itemInputCounts = recipe.getInputItemCounts((IMachineInventory) (Object) this);
+        fluidInputCounts = recipe.getInputFluidCounts((IMachineInventory) (Object) this);
+    }
+    @Override public boolean auramchronos$continues() {
+        var recipe = curRecipe;
+        var catalyst = curCatalyst;
+        return validateInputs() && (recipe == null || recipe == curRecipe && catalyst == curCatalyst);
+    }
 
     @Override public int auramchronos$remaining() { return process; }
     @Override public int auramchronos$rate() { return processTick; }
@@ -92,8 +126,70 @@ abstract class ChronosThermal implements Thermal.Station {
     @Inject(method = {"getScaledProgress", "getGuiPacket"}, at = @At("HEAD"))
     private void auramchronos$view(CallbackInfoReturnable<?> info) { Inputs.observe(this); }
 
-    @Inject(method = {"tickServer", "onInventoryChanged", "onTankChanged", "resetAttributes", "m_142466_"}, at = @At("HEAD"))
+    @Inject(method = {"onInventoryChanged", "onTankChanged", "resetAttributes", "m_142466_"}, at = @At("HEAD"))
     private void auramchronos$edit(CallbackInfo info) { Inputs.change(this); }
+
+    @Inject(method = "tickServer", at = @At("HEAD"))
+    private void auramchronos$native(CallbackInfo info) {
+        Inputs.change(this);
+        if (MachineEngine.INSTALLED) Thermal.handoff(this);
+    }
+}
+
+@Pseudo
+@Mixin(targets = {
+        "cofh.thermal.expansion.common.block.entity.machine.MachineFurnaceBlockEntity",
+        "cofh.thermal.expansion.common.block.entity.machine.MachinePressBlockEntity",
+        "cofh.thermal.expansion.common.block.entity.machine.MachinePulverizerBlockEntity",
+        "cofh.thermal.expansion.common.block.entity.machine.MachineSmelterBlockEntity",
+        "cofh.thermal.expansion.common.block.entity.machine.MachineSawmillBlockEntity",
+        "cofh.thermal.expansion.common.block.entity.machine.MachineInsolatorBlockEntity",
+        "cofh.thermal.expansion.common.block.entity.machine.MachineCentrifugeBlockEntity",
+        "cofh.thermal.expansion.common.block.entity.machine.MachinePyrolyzerBlockEntity",
+        "cofh.thermal.expansion.common.block.entity.machine.MachineCrucibleBlockEntity",
+        "cofh.thermal.expansion.common.block.entity.machine.MachineChillerBlockEntity",
+        "cofh.thermal.expansion.common.block.entity.machine.MachineRefineryBlockEntity",
+        "cofh.thermal.expansion.common.block.entity.machine.MachineBottlerBlockEntity",
+        "cofh.thermal.expansion.common.block.entity.machine.MachineBrewerBlockEntity",
+        "cofh.thermal.expansion.common.block.entity.machine.MachineCrystallizerBlockEntity"}, remap = false)
+abstract class ChronosThermalSearch {
+    @WrapMethod(method = "cacheRecipe")
+    private boolean auramchronos$recipe(Operation<Boolean> original) {
+        return MachineEngine.INSTALLED ? Thermal.recipe((Thermal.Station) this, original::call) : original.call();
+    }
+}
+
+@Pseudo
+@Mixin(targets = {"cofh.thermal.lib.common.block.entity.MachineBlockEntity",
+        "cofh.thermal.expansion.common.block.entity.machine.MachineFurnaceBlockEntity",
+        "cofh.thermal.expansion.common.block.entity.machine.MachineCrucibleBlockEntity",
+        "cofh.thermal.expansion.common.block.entity.machine.MachineBrewerBlockEntity"}, remap = false)
+abstract class ChronosThermalCapacity {
+    @WrapMethod(method = "validateOutputs")
+    private boolean auramchronos$capacity(Operation<Boolean> original) {
+        return MachineEngine.INSTALLED ? Thermal.fits((Thermal.Station) this, original::call) : original.call();
+    }
+}
+
+@Pseudo
+@Mixin(targets = "cofh.thermal.lib.util.recipes.internal.CatalyzedMachineRecipe", remap = false)
+abstract class ChronosThermalCatalyst {
+    @WrapOperation(method = {"getOutputItemChances", "getInputItemCounts", "getEnergy", "getXp"}, at = @At(value = "INVOKE",
+            target = "Lcofh/thermal/lib/util/recipes/internal/CatalyzedMachineRecipe;getCatalyst(Lnet/minecraft/world/item/ItemStack;)Lcofh/thermal/lib/util/recipes/internal/IRecipeCatalyst;"))
+    private IRecipeCatalyst auramchronos$catalyst(@Coerce Object recipe, ItemStack stack, Operation<IRecipeCatalyst> original,
+                                                  @Local(argsOnly = true) IMachineInventory inventory) {
+        return MachineEngine.INSTALLED ? Thermal.catalyst(inventory, () -> original.call(recipe, stack)) : original.call(recipe, stack);
+    }
+}
+
+@Pseudo
+@Mixin(targets = "cofh.thermal.lib.util.ThermalRecipeManagers", remap = false)
+abstract class ChronosThermalTables {
+    @WrapMethod(method = {"refreshServer", "refreshClient"})
+    private void auramchronos$rebuild(Operation<Void> original) {
+        if (MachineEngine.INSTALLED) Thermal.rebuild(original::call);
+        else original.call();
+    }
 }
 
 @Pseudo

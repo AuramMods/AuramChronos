@@ -20,6 +20,8 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.entity.BlockEntity;
 
 final class EngineModLifecycle {
+    // Thermal looks for work every ten turns. Chronos is switched off in between, which can cost a waiting machine one more round.
+    private static final int LATEST_START = EngineReplay.EXACT ? 10 : 25;
     private final BlockPos processor, host;
     private BlockEntity original;
     private ExportBusPart bus;
@@ -83,7 +85,7 @@ final class EngineModLifecycle {
         var station = (Thermal.Station) original;
         int stored = station.getEnergyStorage().getStored();
         if (step > 0 && step <= 40 && (previousEnergy - stored != (station.auramchronos$active() ? station.auramchronos$rate() : 0)
-                || step > 10 && stored == 16000)) throw new AssertionError("Handoff " + step + ": " + previousEnergy + " -> " + stored);
+                || step > LATEST_START && stored == 16000)) throw new AssertionError("Handoff " + step + ": " + previousEnergy + " -> " + stored);
         previousEnergy = stored;
         var probe = (EngineThermalReplay.Ticks) original;
         if (step > 0 && step <= 40) {

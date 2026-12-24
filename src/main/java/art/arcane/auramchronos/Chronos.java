@@ -3,11 +3,8 @@ package art.arcane.auramchronos;
 import art.arcane.auramchronos.api.Operations;
 import art.arcane.auramchronos.api.Quiet;
 import art.arcane.auramchronos.api.PredictionLane;
-import art.arcane.auramchronos.api.DistanceOrder.Input;
-import art.arcane.auramchronos.api.DistanceOrder.Order;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.event.TagsUpdatedEvent;
-import net.minecraftforge.event.level.ChunkEvent;
 import net.minecraft.world.level.block.entity.AbstractFurnaceBlockEntity;
 import net.minecraft.world.level.block.entity.DaylightDetectorBlockEntity;
 import net.minecraft.world.item.crafting.Recipe;
@@ -16,8 +13,6 @@ import com.google.gson.Gson;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.npc.Villager;
 import net.minecraft.world.level.Level;
 import net.minecraftforge.event.server.ServerStoppingEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
@@ -27,7 +22,6 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.Map;
@@ -38,11 +32,11 @@ import java.util.function.UnaryOperator;
 @Mod.EventBusSubscriber(modid = AuramChronos.MOD_ID)
 public final class Chronos {
     public enum Site {
-        FURNACE, SMOKER, DETECTOR, HOPPER, ITEMS, LIVING, GROUND, POI, PICKUP, BOTTLES, FORAGE, EXPLORER, SURVEY,
-        ROUTES, PRODUCTION;
+        FURNACE, SMOKER, DETECTOR, HOPPER, PICKUP, BOTTLES, EXPLORER, SURVEY,
+        PRODUCTION;
         boolean explicit() {
             return switch (this) {
-                case FURNACE, SMOKER, DETECTOR, HOPPER, ITEMS, LIVING -> false;
+                case FURNACE, SMOKER, DETECTOR, HOPPER -> false;
                 default -> true;
             };
         }
@@ -65,8 +59,6 @@ public final class Chronos {
     private final PredictionLane lane;
     final MachineBatches production;
     private final int workers;
-    private final Map<Long, PredictionLane.Ticket<Input, Order>> pending = new HashMap<>();
-    private long orderChecks, orderCheckNanos;
     private final Operations catalog = new Operations();
     private final BlockBindings blocks = new BlockBindings(catalog);
     private final MachineReads reads = new MachineReads(this, catalog);
@@ -162,8 +154,6 @@ public final class Chronos {
         operation.binding().apply(view, delta);
         return true;
     }
-    private final EntityModels entities;
-    private final Operations.Bound<SensorBinding.View, Input, Order> items, living;
     private final String session = UUID.randomUUID().toString();
     private final Map<Long, Subject> subjects = new HashMap<>();
     private final EnumMap<Site, Stats> stats = new EnumMap<>(Site.class);
@@ -174,9 +164,14 @@ public final class Chronos {
     private long dropped;
     private int lifetime;
 
-    private NavigationCensus navigation;
-    private PoiColumns poi;
-    private ForageOrders forage, perception;
+    // Only an AE2 bus asks for this, so the class stays unloaded without AE2.
+    private Buses buses;
+    Buses buses() {
+        if (buses == null) buses = new Buses(this);
+        return buses;
+    }
+    private final Perception perception = new Perception(this);
+    Perception perception() { return perception; }
     private ExplorerBands.Cache maps;
     private SurfacePlan.Cache survey;
 
@@ -190,54 +185,10 @@ public final class Chronos {
         return maps;
     }
 
-    static boolean indexingPoi() {
-        var runtime = OWNER.get();
-        if (runtime == null) return false;
-        Mode mode = runtime.modes.get(Site.POI);
-        return mode == Mode.SHADOW || mode == Mode.APPLY;
-    }
-
-    PoiColumns poi() {
-        if (poi == null) poi = new PoiColumns(this, server.overworld(), modes.get(Site.POI));
-        return poi;
-    }
-
-    private GroundEngine ground;
-    private RouteTrials routes;
-    private boolean memo, burst;
-
-    public RouteTrials routes() {
-        if (routes == null) routes = new RouteTrials(this, lane);
-        return routes;
-    }
-
-    Mode groundMode() { return modes.get(Site.GROUND); }
-
-    static boolean groundTables(boolean memo, boolean burst, int workers, Mode routes) {
-        return memo || burst && workers > 0 && routes != Mode.SHADOW;
-    }
-
-    GroundEngine ground() {
-        if (ground == null) ground = new GroundEngine(this, entities == null ? GroundBinding.register(catalog) : entities.ground,
-                lane, limit, !groundTables(memo, burst, workers, mode(Site.ROUTES)),
-                groundMode() == Mode.SHADOW, burst);
-        return ground;
-    }
-
-    void disableGround() {
-        modes.put(Site.GROUND, Mode.OFF);
-        if (ground != null) ground.invalidate(null, server.getTickCount());
-    }
-
-    @SubscribeEvent public static void unload(ChunkEvent.Unload event) {
-        var runtime = OWNER.get();
-        if (runtime == null || !(event.getLevel() instanceof ServerLevel world)
-                || runtime.server != world.getServer() || world.dimension() != Level.OVERWORLD) return;
-        if (runtime.routes != null) runtime.routes.clear();
-        if (runtime.ground == null) return;
-        var pos = event.getChunk().getPos();
-        runtime.ground.invalidate(new PredictionLane.Area(world.dimension().location().toString(), pos.x, pos.z), runtime.server.getTickCount());
-    }
+    private final Spawning spawning = new Spawning(this);
+    Spawning spawning() { return spawning; }
+    private final Routes routes = new Routes(this);
+    Routes routes() { return routes; }
 
     @SubscribeEvent public static void reload(TagsUpdatedEvent event) {
         if (MachineEngine.INSTALLED && event.getUpdateCause() == TagsUpdatedEvent.UpdateCause.SERVER_DATA_LOAD) {
@@ -246,34 +197,15 @@ public final class Chronos {
         }
         var runtime = OWNER.get();
         if (runtime == null || event.getUpdateCause() != TagsUpdatedEvent.UpdateCause.SERVER_DATA_LOAD) return;
-        if (runtime.ground != null) runtime.ground.invalidate(null, runtime.server.getTickCount());
-        if (runtime.forage != null) runtime.forage.clear();
-        if (runtime.perception != null) runtime.perception.clear();
-        if (runtime.routes != null) runtime.routes.clear();
-    }
-
-    public NavigationCensus navigation() {
-        if (navigation == null) navigation = new NavigationCensus(this);
-        return navigation;
-    }
-
-    public void terrainEdit(Level level, BlockPos pos) {
-        if (ground != null && level.dimension() == Level.OVERWORLD) {
-            ground.edit(new PredictionLane.Area(level.dimension().location().toString(), pos.getX() >> 4, pos.getZ() >> 4),
-                    pos.getY(), server.getTickCount());
-        } else if (navigation != null && groundMode() == Mode.OBSERVE) navigation.edit(level, pos);
     }
 
     private Chronos(MinecraftServer server, Mode mode, int limit, PredictionLane.Limits limits) {
         this.server = server;
-        entities = MachineEngine.INSTALLED ? MachineEngine.entities(server) : null;
-        items = entities == null ? SensorBinding.register(catalog, true) : entities.items;
-        living = entities == null ? SensorBinding.register(catalog, false) : entities.living;
         this.lane = new PredictionLane(limits, limit);
         production = new MachineBatches(lane);
         workers = limits.workers();
         this.limit = Math.min(65536, Math.max(0, limit));
-        trace = entities != null && this.limit > 0 ? new EngineTrace(server, this.limit) : null;
+        trace = MachineEngine.INSTALLED && this.limit > 0 ? new EngineTrace(server, this.limit) : null;
         for (Site site : Site.values()) {
             modes.put(site, site.explicit() ? Mode.OFF : mode);
             stats.put(site, new Stats());
@@ -295,10 +227,9 @@ public final class Chronos {
         }
         var runtime = start(server, Mode.APPLY, settings.capture(), settings.limits());
         runtime.modes.replaceAll((site, prior) -> switch (site) {
-            case PRODUCTION, LIVING, FORAGE, GROUND -> Mode.APPLY;
+            case PRODUCTION -> Mode.APPLY;
             default -> Mode.OFF;
         });
-        runtime.burst = true;
         return settings;
     }
 
@@ -306,11 +237,8 @@ public final class Chronos {
         if (!server.isSameThread()) throw new IllegalStateException("Not server owner");
         var old = OWNER.get();
         if (old != null) {
-            if (old.poi != null) old.poi.close();
-            if (old.forage != null) old.forage.clear();
-            if (old.perception != null) old.perception.clear();
-            if (old.routes != null) old.routes.clear();
             old.lane.close();
+            old.routes.close();
         }
         OWNER.remove();
         if (mode == Mode.OFF) return null;
@@ -323,8 +251,7 @@ public final class Chronos {
         Chronos runtime = OWNER.get();
         if (runtime == null || runtime.modes.get(site) == Mode.OFF || !(level instanceof ServerLevel world)
                 || runtime.server != world.getServer()) return null;
-        var operation = runtime.entities == null ? null : runtime.entities.operation(site);
-        return operation == null || MachineEngine.active(runtime.server, operation) ? runtime : null;
+        return runtime;
     }
 
     @SubscribeEvent
@@ -334,34 +261,38 @@ public final class Chronos {
         if (runtime != null && runtime.server == event.getServer()) start(runtime.server, Mode.OFF, 0);
     }
 
+    PredictionLane lane() { return lane; }
+
+    // Under load the server spends little on landing answers. With time to spare it may catch up a bit faster.
+    private static long landingBudget(MinecraftServer server) {
+        return (long) (Math.max(2, Math.min(8, (50 - server.getAverageTickTime()) / 4)) * 1_000_000);
+    }
+
     @SubscribeEvent
     public static void dispatch(TickEvent.ServerTickEvent event) {
         var runtime = OWNER.get();
-        if (runtime == null || runtime.server != event.getServer() || event.phase != TickEvent.Phase.END) return;
+        if (runtime == null || runtime.server != event.getServer()) return;
+        if (event.phase == TickEvent.Phase.START) {
+            // The server only counts this turn after this event. Questions asked here leave with the landing below, so a
+            // worker has the whole turn to answer them.
+            if (runtime.buses != null) runtime.buses.turn(runtime.server.getTickCount() + 1);
+            if (runtime.workers > 0) runtime.lane.land(runtime.server.getTickCount(), landingBudget(runtime.server));
+            return;
+        }
         int now = runtime.server.getTickCount();
-        if (runtime.ground != null) runtime.ground.expire(now);
-        runtime.pending.values().removeIf(job -> job.deadline() < now);
         runtime.lane.expire(now);
         if (MachineEngine.INSTALLED) {
             runtime.production.prepare(now);
             MachineEngine.prepareAreas(runtime.server, runtime.lane, now);
         } else runtime.forecasts.prepare(runtime.lane, now);
-        if (runtime.forage != null) runtime.forage.prepare(now);
-        if (runtime.perception != null) runtime.perception.prepare(now);
-        if (runtime.routes != null) runtime.routes.prepare(now);
+        runtime.routes.sweep(now);
+        if (runtime.workers > 0) runtime.spawning.send(now);
         runtime.lane.dispatch();
     }
 
     public boolean recording() { return spans.size() < limit; }
     int workers() { return workers; }
 
-    void entityCounts(Map<String, Long> counts) {
-        for (var site : List.of(Site.FORAGE, Site.LIVING)) {
-            String prefix = site.name().toLowerCase(java.util.Locale.ROOT) + ".";
-            stats.get(site).outcomes.forEach((reason, total) -> counts.put(prefix + reason, total));
-        }
-        if (ground != null) counts.put("terrain.accepted", ground.consumed());
-    }
     boolean capturing() { return limit > 0; }
 
     public void record(Level level, BlockPos pos, Object key, Site site, long start, long end,
@@ -388,9 +319,15 @@ public final class Chronos {
     }
 
     static double distance(Level level, BlockPos pos) {
-        double distance = Double.POSITIVE_INFINITY;
-        for (var player : level.players()) distance = Math.min(distance, player.distanceToSqr(pos.getCenter()));
+        double distance = Double.POSITIVE_INFINITY, x = pos.getX() + .5, y = pos.getY() + .5, z = pos.getZ() + .5;
+        var players = level.players();
+        for (int index = 0; index < players.size(); index++) distance = Math.min(distance, players.get(index).distanceToSqr(x, y, z));
         return Math.sqrt(distance);
+    }
+
+    private static final Map<net.minecraft.resources.ResourceKey<Level>, String> DIMENSIONS = new java.util.concurrent.ConcurrentHashMap<>();
+    static PredictionLane.Area area(Level level, BlockPos pos) {
+        return new PredictionLane.Area(DIMENSIONS.computeIfAbsent(level.dimension(), key -> key.location().toString()), pos.getX() >> 4, pos.getZ() >> 4);
     }
 
     public void export(Path file) throws IOException {
@@ -408,17 +345,10 @@ public final class Chronos {
         stats.forEach((site, counters) -> totals.put(site, Map.of("calls", counters.calls, "units", counters.units,
                 "nanos", counters.nanos, "outcomes", Map.copyOf(counters.outcomes))));
         var result = new HashMap<String, Object>(Map.of("session", session, "dropped", dropped, "stats", totals, "spans", List.copyOf(spans),
-                "lane", lane.status(), "modes", Map.copyOf(modes), "forecasts", forecasts.status(),
-                "orderValidation", Map.of("calls", orderChecks, "nanos", orderCheckNanos),
-                "ground", navigation == null ? Map.of() : navigation.snapshot(),
-                "terrain", ground == null ? Map.of() : ground.snapshot()));
-        if (poi != null) result.put("poi", poi.snapshot());
+                "lane", lane.status(), "modes", Map.copyOf(modes), "forecasts", forecasts.status(),  "routes", routes.snapshot()));
         if (MachineEngine.INSTALLED) result.put("production", production.counts());
         if (trace != null) result.put("engine", trace.snapshot(MachineEngine.catalog(server)));
-        if (forage != null) result.put("forage", forage.snapshot());
-        if (perception != null) result.put("perception", perception.snapshot());
         if (capturing()) result.put("admissions", lane.admissions());
-        if (routes != null) result.put("routes", routes.snapshot());
         return result;
     }
 
@@ -441,49 +371,25 @@ public final class Chronos {
         int limit = capture != null ? capture : old == null ? 0 : old.limit;
         Mode enabled = next.values().stream().filter(value -> value != Mode.OFF).findFirst().orElse(Mode.OFF);
         var runtime = start(server, enabled, limit, limits);
-        if (runtime != null) {
-            runtime.modes.putAll(next);
-            runtime.memo = old != null && old.memo;
-            runtime.burst = old != null && old.burst;
-        }
-    }
-
-    static void memo(MinecraftServer server, boolean enabled) {
-        configure(server, null, null, null, null);
-        var runtime = owner(server);
-        if (runtime != null) runtime.memo = enabled;
-    }
-
-    static void burst(MinecraftServer server, boolean enabled) {
-        configure(server, null, null, null, null);
-        var runtime = owner(server);
-        if (runtime != null) runtime.burst = enabled;
+        if (runtime != null) runtime.modes.putAll(next);
     }
 
     String status() {
         var budget = lane.status();
-        if (entities != null) return "Engine on • workers=" + workers + " jobs=" + budget.jobLimit()
+        if (MachineEngine.INSTALLED) return "Engine on • workers=" + workers + " jobs=" + budget.jobLimit()
                 + " queued/running/held=" + budget.queue() + "/" + budget.running() + "/" + budget.held()
                 + " bytes=" + budget.bytes() + " capture=" + limit + " spans=" + spans.size() + " dropped=" + dropped
                 + (trace == null ? "" : trace.status());
-        var item = stats.get(mode(Site.FORAGE) == Mode.OFF ? Site.ITEMS : Site.FORAGE);
         return modes + " workers=" + workers + " jobs=" + budget.jobLimit() + " queued/running/held=" + budget.queue() + "/" + budget.running() + "/"
                 + budget.held() + " bytes=" + budget.bytes() + " expired=" + budget.expired() + " declined=" + budget.declined()
                 + " forecastHeld/yields=" + budget.forecastHeld() + "/" + budget.forecastYields()
-                + " capture=" + spans.size() + "/" + limit + " dropped=" + dropped + " item orders=" + item.outcomes
-                + (navigation == null ? "" : " ground=" + stats.get(Site.GROUND).outcomes)
-                + (poi == null ? "" : " poi=" + poi.snapshot())
-                + (routes == null ? "" : " routes=" + stats.get(Site.ROUTES).outcomes)
-                + " memo=" + memo + " burst=" + burst + (ground == null ? "" : " terrain=" + ground.status());
+                + " capture=" + spans.size() + "/" + limit + " dropped=" + dropped
+                + " routes=" + routes.snapshot();
     }
 
     String inspect(String dimension, int chunkX, int chunkZ) {
         var found = new ArrayList<String>();
         if (trace != null) trace.inspect(dimension, chunkX, chunkZ, found);
-        if (ground != null) {
-            String detail = ground.inspect(dimension, chunkX, chunkZ);
-            if (detail != null) found.add(detail);
-        }
         for (int index = spans.size() - 1; index >= 0 && found.size() < 6; index--) {
             Span span = spans.get(index);
             if (span.chunkX == chunkX && span.chunkZ == chunkZ && span.dimension.equals(dimension)) {
@@ -491,124 +397,5 @@ public final class Chronos {
             }
         }
         return found.isEmpty() ? "No captured calls here. Use /chronos capture 8192 first." : String.join("\n", found);
-    }
-
-    private static String order(List<? extends Entity> candidates) {
-        long hash = 1;
-        for (var candidate : candidates) hash = 31 * hash + candidate.getId();
-        return Long.toHexString(hash);
-    }
-
-    public void sort(Site site, Villager observer, List<Entity> candidates,
-                     Comparator<Entity> comparator, com.llamalad7.mixinextras.injector.wrapoperation.Operation<Void> nativeSort) {
-        String before = recording() ? order(candidates) : null;
-        long start = System.nanoTime();
-        var entry = site == Site.LIVING ? living : items;
-        String reason = "native";
-        PredictionLane.Timing timing = null;
-        if ((site == Site.FORAGE || site == Site.LIVING && entities != null) && mode(site) != Mode.OBSERVE
-                && (entities != null || catalog.active(entry))) {
-            var orders = site == Site.LIVING ? perception : forage;
-            if (orders == null) {
-                orders = new ForageOrders(lane, entry, site, mode(site) == Mode.SHADOW);
-                if (site == Site.LIVING) perception = orders;
-                else forage = orders;
-            }
-            var outcome = orders.sort(new SensorBinding.View(observer, candidates, comparator), server.getTickCount(), nativeSort);
-            reason = outcome.reason();
-            timing = outcome.timing();
-            if (trace != null) {
-                trace.result(entry.key(), outcome.applied());
-                if (!outcome.applied()) trace.refused(entry.key(), reason);
-            }
-            if (!outcome.applied()) nativeSort.call(candidates, comparator);
-            if (reason.equals("mismatch")) {
-                disable(site);
-                orders.clear();
-            }
-        } else if (modes.get(site) == Mode.APPLY && site == Site.ITEMS && catalog.active(entry)) {
-            var view = new SensorBinding.View(observer, candidates, comparator);
-            var outcome = predict(view);
-            reason = outcome.reason;
-            timing = outcome.timing;
-            if (!outcome.applied) nativeSort.call(candidates, comparator);
-        } else if (modes.get(site) == Mode.SHADOW && catalog.active(entry) && candidates.size() <= 2048) {
-            var view = new SensorBinding.View(observer, candidates, comparator);
-            reason = entry.inspect(view);
-            if (reason == null) {
-                var input = entry.binding().capture(view);
-                var proposed = entry.compute(input);
-                var copy = new ArrayList<>(candidates);
-                nativeSort.call(candidates, comparator);
-                reason = "matched";
-                for (int rank = 0; rank < candidates.size(); rank++) {
-                    if (candidates.get(rank) != copy.get(proposed.index(rank))) {
-                        reason = "mismatch";
-                        modes.put(site, Mode.OFF);
-                        break;
-                    }
-                }
-            } else nativeSort.call(candidates, comparator);
-        } else nativeSort.call(candidates, comparator);
-        long end = System.nanoTime();
-        record(observer.level(), observer.blockPosition(), observer, site, start, end, candidates.size(),
-                before, recording() ? order(candidates) : null, reason, timing);
-    }
-
-    private record Outcome(boolean applied, String reason, PredictionLane.Timing timing) {}
-
-    private boolean validOrder(SensorBinding.View view, Input input, Order order) {
-        long start = System.nanoTime();
-        boolean valid = items.binding().valid(view, input, order);
-        orderCheckNanos += System.nanoTime() - start;
-        orderChecks++;
-        return valid;
-    }
-
-    private Outcome predict(SensorBinding.View view) {
-        var observer = view.observer();
-        long key = SensorBinding.id(observer);
-        int tick = server.getTickCount(), count = view.candidates().size();
-        var previous = pending.remove(key);
-        String rejection = count < 32 ? "small" : count > 2048 ? "large" : items.inspect(view);
-        if (rejection != null) {
-            if (previous != null) lane.retire(key, previous);
-            return new Outcome(false, rejection, null);
-        }
-        var pos = observer.blockPosition();
-        var area = new PredictionLane.Area(observer.level().dimension().location().toString(), pos.getX() >> 4, pos.getZ() >> 4);
-        int bytes = 1024 + count * 96;
-        var binding = items.binding();
-        var kernel = items.family().behavior();
-        var answer = previous == null ? null : previous.ready();
-        var timing = answer == null || previous.cached() || workers == 0 ? null : answer.timing();
-        String reason = previous == null ? "cold" : previous.deadline() != tick ? "unexpected-slot"
-                : !area.equals(previous.priority().area()) ? "moved" : answer == null ? "late"
-                : answer.failure() != null ? answer.failure()
-                : !validOrder(view, previous.input(), answer.value()) ? "stale" : null;
-        if (reason == null) {
-            if (lane.retain(key, previous, tick + 20)) pending.put(key, previous);
-            else lane.retire(key, previous);
-            binding.apply(view, answer.value());
-            return new Outcome(true, timing == null ? "cached" : "accepted", timing);
-        }
-        if (previous != null) lane.retire(key, previous);
-        if (previous != null && (workers == 0 || !reason.equals("stale"))) return new Outcome(false, reason, timing);
-        var priority = new PredictionLane.Priority(area, tick + 20, 0, distance(observer.level(), pos));
-        var next = lane.offer(key, tick, priority, bytes, kernel, () -> binding.capture(view));
-        if (next == null) return new Outcome(false, previous == null ? "budget" : reason, timing);
-        if (workers == 0) {
-            var current = next.ready();
-            if (current.failure() != null || !validOrder(view, next.input(), current.value())) {
-                lane.retire(key, next);
-                return new Outcome(false, current.failure() == null ? "stale" : current.failure(), null);
-            }
-            lane.consume(key, next);
-            pending.put(key, next);
-            binding.apply(view, current.value());
-            return new Outcome(true, "sync", null);
-        }
-        pending.put(key, next);
-        return new Outcome(false, reason, timing);
     }
 }

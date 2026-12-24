@@ -38,7 +38,7 @@ final class ChronosPreferences extends SavedData {
 
     int workers() {
         if (workers != null) return workers;
-        int count = Integer.getInteger("auramchronos.workers", Math.min(4, Runtime.getRuntime().availableProcessors() / 2));
+        int count = Integer.getInteger("auramchronos.workers", Math.max(1, Runtime.getRuntime().availableProcessors() / 2));
         return Math.max(0, Math.min(MAX_WORKERS, count));
     }
 

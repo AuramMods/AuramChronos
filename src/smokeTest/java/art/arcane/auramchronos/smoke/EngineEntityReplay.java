@@ -34,11 +34,18 @@ final class EngineEntityReplay {
     private int cursor;
 
     private static final class FoodSensor extends NearestItemSensor {
-        void sense(ServerLevel world, Villager observer) { super.doTick(world, observer); }
+        void sense(ServerLevel world, Villager observer) {
+            super.doTick(world, observer);
+            // The answer arrives on its own and fills in the memory this look was for.
+            Settle.all(world);
+        }
     }
 
     private static final class CrowdSensor extends NearestLivingEntitySensor<Villager> {
-        void sense(ServerLevel world, Villager observer) { super.doTick(world, observer); }
+        void sense(ServerLevel world, Villager observer) {
+            super.doTick(world, observer);
+            Settle.all(world);
+        }
     }
 
     private void setup(ServerLevel world) {
@@ -80,7 +87,7 @@ final class EngineEntityReplay {
                     (turn == 13 ? Blocks.MAGMA_BLOCK : Blocks.SMOOTH_STONE).defaultBlockState(), 18);
             var mob = GroundRoutes.probe(world, center.west(6));
             var navigation = mob.getNavigation();
-            var path = navigation.createPath(Set.of(center.east(6).south(turn % 3)), 0);
+            var path = GroundRoutes.known(world, navigation.createPath(Set.of(center.east(6).south(turn % 3)), 0));
             if (path == null || !path.canReach()) throw new AssertionError("missing route " + center);
             var rows = new ArrayList<String>();
             GroundRoutes.record(rows, "route " + turn, mob, path);
@@ -147,9 +154,9 @@ final class EngineEntityReplay {
             villagers.clear();
             food.clear();
             if (enabled && cursor != reference.size()) throw new AssertionError("missing entity observations");
-            if (enabled && Integer.getInteger("auramchronos.workers", 4) > 0) {
+            if (enabled && !EngineReplay.EXACT) {
                 var counts = MachineEngine.status(world);
-                for (String name : List.of("forage", "living", "terrain")) if (counts.getOrDefault(name + ".accepted", 0L) == 0)
+                for (String name : List.of("sight-far", "route-far")) if (counts.getOrDefault("late." + name + ".landed", 0L) == 0)
                     throw new AssertionError("no worker " + name + " consumption: " + counts);
             }
         }

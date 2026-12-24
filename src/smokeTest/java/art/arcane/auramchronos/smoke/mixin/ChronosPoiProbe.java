@@ -1,7 +1,6 @@
 package art.arcane.auramchronos.smoke.mixin;
 
 import art.arcane.auramchronos.smoke.ChronosLab;
-import art.arcane.auramchronos.smoke.SearchDemand;
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
@@ -23,18 +22,6 @@ import java.util.stream.Stream;
 
 @Mixin(value = AcquirePoi.class, priority = 800)
 abstract class ChronosPoiProbe {
-    @WrapMethod(method = {"lambda$create$6", "m_257163_"}, remap = false)
-    private static boolean chronosSmoke$scan(boolean adults, MutableLong next, Long2ObjectMap<?> retries,
-                                             Predicate<?> types, MemoryAccessor<?, ?> memory, Optional<?> event,
-                                             ServerLevel level, PathfinderMob mob, long time, Operation<Boolean> original) {
-        var sample = SearchDemand.DEADLINES && next.longValue() != 0 && next.longValue() <= time
-                ? ChronosLab.observer(mob) : null;
-        var demand = sample == null ? null : sample.searchDemand();
-        if (demand == null) return original.call(adults, next, retries, types, memory, event, level, mob, time);
-        return demand.scan(mob, retries, next, time,
-                () -> original.call(adults, next, retries, types, memory, event, level, mob, time));
-    }
-
     @WrapOperation(method = {"lambda$create$6", "m_257163_"}, remap = false, require = 1, at = @At(value = "INVOKE",
             target = "Ljava/util/stream/Stream;collect(Ljava/util/stream/Collector;)Ljava/lang/Object;"))
     private static Object chronosSmoke$collect(Stream<?> stream, Collector<?, ?, ?> collector, Operation<Object> original,

@@ -139,10 +139,12 @@ final class EngineWitness {
         var invalid = new ArrayList<Evidence>();
         for (var row : records.values()) {
             boolean valid = switch (row.mode) {
-                case SERVICE -> row.original.bound > 0 && row.original.bound == row.engine.bound
-                        && row.original.bodies > row.engine.bodies && row.original.count("worked") > 0
+                case SERVICE -> row.original.bound > 0 && row.original.bodies > row.engine.bodies && row.original.count("worked") > 0
                         && (row.key.operation.equals("charge") || row.original.count("commit") > 0)
-                        && row.original.effects.equals(row.engine.effects);
+                        // With workers a bus may come back for its answer. The fixture itself checks what was moved.
+                        && (EngineReplay.EXACT || row.key.operation.equals("charge")
+                        ? row.original.bound == row.engine.bound && row.original.effects.equals(row.engine.effects)
+                        : row.engine.count("worked") > 0 && row.engine.count("commit") > 0);
                 case EVENT -> row.original.bodies > 0 && row.engine.bodies == 0 && row.original.bound == row.engine.bound
                         && row.original.effects.equals(row.engine.effects);
                 case MENU -> !row.original.effects.isEmpty() && row.original.effects.equals(row.engine.effects);

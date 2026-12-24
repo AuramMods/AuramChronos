@@ -19,7 +19,7 @@ public class BufferedTest {
         assertEquals(java.util.List.of(60, 100, 80), debits);
         assertThrows(IllegalArgumentException.class, () -> faster.advance().apply(1, 2));
         assertEquals(Interval.Rest.NEXT_TURN, new Buffered(1360, 80, 81).untilBoundary(debits::add));
-        assertEquals(Thermal.Event.EXHAUST, Thermal.event(new Thermal.State(true, true, true, true, new Buffered(1360, 80, 81))));
+        assertEquals(ThermalStep.EXHAUST, ThermalStep.next(new ThermalStep.State(true, true, true, true, new Buffered(1360, 80, 81))));
     }
 
     @Test public void reservationsEndBeforeStarvationOrFinalEffect() {
@@ -35,9 +35,9 @@ public class BufferedTest {
 
     @Test public void completedWorkPrecedesEmptyBuffer() {
         var run = new Buffered(10, 10, 10);
-        assertEquals(Thermal.Event.FINISH, Thermal.event(new Thermal.State(true, false, false, false, run)));
-        assertEquals(Thermal.Event.EXHAUST, Thermal.event(new Thermal.State(true, false, false, false, new Buffered(11, 10, 19))));
-        assertEquals(Thermal.Event.WAIT, Thermal.event(new Thermal.State(false, false, true, true, run)));
-        assertEquals(Thermal.Event.IMPORT_AND_CHECK, Thermal.event(new Thermal.State(false, true, true, true, run)));
+        assertEquals(ThermalStep.FINISH, ThermalStep.next(new ThermalStep.State(true, false, false, false, run)));
+        assertEquals(ThermalStep.EXHAUST, ThermalStep.next(new ThermalStep.State(true, false, false, false, new Buffered(11, 10, 19))));
+        assertEquals(ThermalStep.WAIT, ThermalStep.next(new ThermalStep.State(false, false, true, true, run)));
+        assertEquals(ThermalStep.IMPORT_AND_CHECK, ThermalStep.next(new ThermalStep.State(false, true, true, true, run)));
     }
 }

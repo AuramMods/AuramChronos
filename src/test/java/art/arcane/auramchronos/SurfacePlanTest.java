@@ -74,7 +74,7 @@ public class SurfacePlanTest {
     }
 
     @Test(timeout = 10000) public void blockedWorkerNeverDelaysOwnerOrStealsNestedDemand() throws Exception {
-        for (int workers : new int[]{1, 2, 4}) {
+        for (int workers : new int[]{1, 3, 4}) {
             var entered = new CountDownLatch(1);
             var release = new CountDownLatch(1);
             int jobs = workers == 1 ? 1 : STRIPS;

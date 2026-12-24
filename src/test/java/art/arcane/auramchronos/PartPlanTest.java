@@ -12,7 +12,7 @@ public class PartPlanTest {
         BusPlans.register(machines);
         var catalog = machines.resolve(1);
         assertTrue(catalog.rejected().toString(), catalog.rejected().isEmpty());
-        assertEquals(java.util.Set.of("filter-types", "export-slots"), catalog.ports().keySet().stream()
+        assertEquals(java.util.Set.of("filter-types", "export-slots", "transfer"), catalog.ports().keySet().stream()
                 .map(key -> key.operation()).collect(java.util.stream.Collectors.toSet()));
     }
 

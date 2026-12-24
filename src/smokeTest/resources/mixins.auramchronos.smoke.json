@@ -4,6 +4,7 @@
   "package": "art.arcane.auramchronos.smoke.mixin",
   "compatibilityLevel": "JAVA_17",
   "refmap": "auramchronos-smoke.refmap.json",
+  "plugin": "art.arcane.auramchronos.smoke.ProbeChoice",
   "mixins": [
     "ChronosLevelProbe",
     "ChronosPulseProbe",
@@ -12,8 +13,6 @@
     "ChronosDistanceProbe",
     "ChronosBrainProbe",
     "ChronosRequestProbe",
-    "ChronosSearchProbe",
-    "ChronosFloorProbe",
     "ChronosPoiProbe",
     "ChronosWorkshopProbe",
     "ChronosDispatchProbe",
@@ -67,10 +66,26 @@
     "ChronosSaveProbe",
     "ChronosMapProbe",
     "ChronosGeometryProbe",
-    "ChronosPackProbe"
+    "ChronosPackProbe",
+    "ChronosLoadProbe",
+    "ChronosLaneProbe",
+    "ChronosMachineCost",
+    "ChronosStageCost",
+    "ChronosRouteKernel",
+    "ChronosRouteCost",
+    "ChronosDecisionProbe",
+    "ChronosTargetCost", "ChronosCrowdCost",
+    "ChronosSensorCost",
+    "ChronosRecipeKernel",
+    "ChronosCraftProbe",
+    "ChronosBusCost",
+    "ChronosBusKernel",
+    "ChronosBusChoice",
+    "ChronosLookupKernel", "ChronosPipeCost", "ChronosPipeKernel", "ChronosFreightKernel", "ChronosSpawnCost", "ChronosSpawnKernel", "ChronosRecipeScan", "ChronosRouteAsk", "ChronosPlaceCost", "ChronosPlaceKernel", "ChronosRefusedDig"
   ],
   "client": [
-    "HiddenWindowMixin"
+    "HiddenWindowMixin",
+    "ClientHandMixin"
   ],
   "injectors": {
     "defaultRequire": 1

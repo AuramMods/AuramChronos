@@ -1,5 +1,6 @@
 package art.arcane.auramchronos.mixin.minecraft;
 
+import art.arcane.auramchronos.Lookups;
 import art.arcane.auramchronos.MachineEngine;
 import art.arcane.auramchronos.api.Inputs;
 import art.arcane.auramchronos.api.Interval;
@@ -14,7 +15,12 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import net.minecraft.nbt.CompoundTag;
 
 @Mixin(BlockEntity.class)
-abstract class ChronosWake implements MachineEngine.Access, MachineEngine.Input {
+abstract class ChronosWake implements MachineEngine.Access, MachineEngine.Input, Lookups.Owner {
+    @Unique private Lookups.Desk auramchronos$lookups;
+    @Override public Lookups.Desk auramchronos$lookups() {
+        if (auramchronos$lookups == null) auramchronos$lookups = new Lookups.Desk();
+        return auramchronos$lookups;
+    }
     @Unique private Interval.Handle auramchronos$handle;
     @Unique private long auramchronos$revision;
     @Unique private static final java.util.concurrent.atomic.AtomicLong auramchronos$lifetimes = new java.util.concurrent.atomic.AtomicLong();
@@ -51,13 +57,18 @@ abstract class ChronosWake implements MachineEngine.Access, MachineEngine.Input 
         else MachineEngine.change(this);
     }
 
-    @Inject(method = {"load", "setLevel", "setBlockState", "setRemoved", "clearRemoved"}, at = @At("HEAD"))
+    @Inject(method = "setBlockState", at = @At("HEAD"))
     private void auramchronos$changed(CallbackInfo info) {
         if (MachineEngine.INSTALLED) MachineEngine.change(this);
     }
 
+    @Inject(method = {"load", "setLevel", "setRemoved", "clearRemoved"}, at = @At("HEAD"))
+    private void auramchronos$replaced(CallbackInfo info) {
+        if (MachineEngine.INSTALLED) MachineEngine.retire(this);
+    }
+
     @Inject(method = "onChunkUnloaded", at = @At("HEAD"), remap = false)
     private void auramchronos$unload(CallbackInfo info) {
-        if (MachineEngine.INSTALLED) MachineEngine.change(this);
+        if (MachineEngine.INSTALLED) MachineEngine.retire(this);
     }
 }

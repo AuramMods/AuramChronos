@@ -5,7 +5,9 @@ import appeng.api.networking.ticking.TickRateModulation;
 import appeng.blockentity.misc.ChargerBlockEntity;
 import appeng.blockentity.qnb.QuantumBridgeBlockEntity;
 import appeng.me.service.helpers.TickTracker;
+import appeng.parts.automation.IOBusPart;
 import art.arcane.auramchronos.BusPlans;
+import art.arcane.auramchronos.Buses;
 import art.arcane.auramchronos.MachineEngine;
 import art.arcane.auramchronos.Quantum;
 import art.arcane.auramchronos.api.Inputs;
@@ -13,6 +15,7 @@ import art.arcane.auramchronos.api.Networks;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntityTicker;
+import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Pseudo;
 import org.spongepowered.asm.mixin.Shadow;
@@ -21,6 +24,8 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
+
+import java.util.Map;
 
 @Pseudo
 @Mixin(targets = "appeng.block.AEBaseEntityBlock", remap = false)
@@ -61,7 +66,39 @@ abstract class ChronosQuantumCluster {
 
 @Pseudo
 @Mixin(targets = "appeng.me.service.TickManagerService", remap = false)
-abstract class ChronosGridService implements BusPlans.Controller {
+abstract class ChronosGridService implements BusPlans.Controller, Buses.Schedule {
+    @Shadow @Final private Map<IGridNode, TickTracker> awake;
+    @Shadow private long currentTick;
+    @Shadow protected abstract void removeFromQueue(IGridNode node, TickTracker tracker);
+    @Shadow protected abstract void addToQueue(IGridNode node, TickTracker tracker);
+
+    @Override public void auramchronos$again(IGridNode node) {
+        var tracker = awake.get(node);
+        if (tracker == null || tracker.getNextTick() <= currentTick) return;
+        removeFromQueue(node, tracker);
+        tracker.setLastTick(currentTick - tracker.getCurrentRate());
+        addToQueue(node, tracker);
+    }
+
+    @Override public int auramchronos$turns(IGridNode node) {
+        var tracker = awake.get(node);
+        return tracker == null ? 1 : (int) Math.max(1, tracker.getNextTick() - currentTick);
+    }
+
+    @Inject(method = "unsafeTickingRequest", at = @At("RETURN"))
+    private void auramchronos$expect(TickTracker tracker, int elapsed, CallbackInfoReturnable<TickRateModulation> callback) {
+        if (!MachineEngine.INSTALLED || !(tracker.getNode().getOwner() instanceof IOBusPart part)) return;
+        int rate = tracker.getCurrentRate(), least = tracker.getRequest().minTickRate(), most = tracker.getRequest().maxTickRate();
+        int next = switch (callback.getReturnValue()) {
+            case URGENT -> least;
+            case FASTER -> rate - 2;
+            case SLOWER -> rate + 1;
+            case SAME -> rate;
+            default -> -1;
+        };
+        if (next != -1) Buses.expect(part, Math.max(least, Math.min(most, next)));
+    }
+
     @Unique private long auramchronos$generation;
     @Override public long auramchronos$generation() { return auramchronos$generation; }
 

@@ -127,7 +127,7 @@ public final class EngineThermalReplay {
                 .append(':').append(press.getSlot(1).getItemStack()).append(':').append(press.getSlot(2).getItemStack());
         if (turn == 94 || turn == 179) row.append(':').append(machines.get(0).saveWithoutMetadata().getInt("Proc"));
         if (!enabled) reference.add(row.toString());
-        else if (!reference.get(turn - 1).contentEquals(row)) throw new AssertionError("Thermal turn " + turn + ": "
+        else if (EngineReplay.EXACT && !reference.get(turn - 1).contentEquals(row)) throw new AssertionError("Thermal turn " + turn + ": "
                 + reference.get(turn - 1) + " vs " + row + counts());
         if (turn != 404) return;
         if (pressing.count("start") != 2 || pressing.count("finish") != 1 || press.getSlot(0).getCount() != 0

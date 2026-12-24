@@ -5,6 +5,35 @@ smoke jar beside it. It writes `vanilla.json`, `operations.json` and `engine.htm
 server directory. See the [lab guide](https://github.com/AuramMods/Auram/blob/main/docs/CHRONOS_LAB.md)
 for the minimal Forge comparison. The engine stays opt-in.
 
+## Decisions on workers
+
+Each row is a search that used to run on the server thread. With one worker or
+more it runs only on workers. The server copies the inputs and checks the answer
+before using it. `route.native`, `recipe.native` and `late.*` in
+`/chronosdebug status` show what stayed native and what each family costs.
+
+| Family | Hook | Kept on the server | Not covered |
+| --- | --- | --- | --- |
+| Mob routes (`route`) | `PathNavigation.createPath`. The game's `PathFinder` runs over copied sections with a stand-in mob. `DeferredPath` continues the old route until the answer fills it in. | Movement, checking the ground along the route, retry after a change (three tries) | Mods with their own `PathFinder` or evaluator state, Sable ship paths, Cubism edges, Adapt climbers. Listed by class. |
+| Targets and senses (`sight`) | `NearestAttackableTargetGoal`, any `TargetGoal` or `AvoidEntityGoal` from any mod, and the nearest-entity and nearest-item sensors. One copy of the crowd per turn. | Line of sight and each mob's own rules, nearest first | Goals of other kinds that scan for themselves |
+| Target reminders (`sight`) | `TargetGoal.canContinueToUse` confirmed an unchanged target ten times a second, and other mods scan the area each time. They now hear of it twice a second. | The event itself, and the first scan | |
+| Villager places (`sight`) | `AcquirePoi`. Beds, job blocks and bells per chunk column, copied again when one changes. | Whether a place is still free, and the villager's patience with places it failed to reach | |
+| Thermal (`thermal-process`) | All 14 processors: recipe search, room for the output, the plan for a run. Plain inputs share answers. | Energy, chance rolls, transfers, starting and stopping | Recipes that build their output from item data compute it on the server |
+| AE2 buses (`grid-transfer`) | Which slots an import takes from and an export can use | AE2's schedule, permissions, power and every transfer | Buses from other mods |
+| Mekanism item transporters (`item-transport`) | `TransporterPathfinder`. Every way from one entrance to every inventory, nearest first, found once and kept until the network changes. | Asking inventories for room, nearest first, and moving the items | Mekanism's other pipes, which do not search |
+| Recipe lookup (`recipe-lookup`) | `RecipeManager.getRecipeFor`, and Recipe Essentials' replacement for it, for NuclearCraft processors and Ender IO machines | Everything after the recipe is known | Machines whose ticker was not read, recipe types with fewer than 12 recipes |
+| Furnaces | Not on workers. All furnaces share one answer per plain item, so each item is searched for once. | The first search for an item | Items with tags, recipe types to which a mod added its own class |
+| Natural spawning (`spawn-places`) | Finds starts where something could stand | The mob, each chance roll, light, collision and every spawn rule | Counting what already lives there |
+
+Player packets that are waiting when a tick ends are handled before the next one.
+Dig acknowledgements go out at once, after the block changes they refer to.
+
+XNet item channels were ported twice and removed. XNet already skips full
+inventories within a pass, so copying them cost the server as much as asking.
+
+Recipe tables that Thermal rebuilds during a reload are read under a lock, and
+every plan remembers which tables it came from.
+
 ## Thermal and AE2, 1.0.2
 
 The inline acceptance run on Auram `0a1e0e1e` used 641 mods, Java 17, Forge
@@ -107,7 +136,7 @@ mod's subclass.
 | Moving piston | `EnginePistonReplay`, pack `76c2c09e`, Forge inline and Auram workers: extension across a chunk edge, contact, honey retraction, short pulse and replacement. Visits 8 → 6, original bodies 8 → 2, six collision sweeps, sticky checks 6 → 2. `Interval.Ordered` runs the two intervening sweeps without projection. | The owner retains Moonlight's moved-block hook. Only placement uses the transformed final step, including Quark's placement flags and Moonlight's finish hook. |
 | Skulls | `EngineSkullReplay` checked 14 actual heads and wall variants under power and at rest, including saved note sound and update tag. Neither pass installed a server ticker. | Dragon and piglin animation is client-only. Storage stays native. |
 | Ownership and clocks | `EventOrder` replaces the previous idle, range and run dispatchers. Tests cover 4,096 idle entries, withheld turns, reads on both sides of a slot, same-deadline peer wakes, removal, replacement and clock jumps. | Active clocks check chunk eligibility. Sable plots, moving borders and unknown tickers retain host behavior. |
-| Authoring | `RegisterMachines`, `Machines.Fields`, `Inputs`, `Interval`, `Evolution`, `Machines.Product` and `Networks`. `MachinesTest` checks local rejection and inheritance. Forge `NoTicker` runs a normally unticked fixture through two input changes in one turn. | Bind exact classes, observers and mutation sources. Declaring a trait cannot intercept a direct field writer. |
+| Authoring | `RegisterMachines`, `Machines.Fields`, `Inputs`, `Interval`, `Evolution` and `Networks`. `MachinesTest` checks local rejection and inheritance. Forge `NoTicker` runs a normally unticked fixture through two input changes in one turn. | Bind exact classes, observers and mutation sources. Declaring a trait cannot intercept a direct field writer. |
 | Signs and hanging signs | `Editors` binds 44 exact variants via `Machines.variants`. In `EngineTransientReplay` on minimal Forge and Auram `fbf7bf6f`, 17,776 bound visits fell to 92 with zero original bodies. Tested missing editors on all variants, and movement across the eight-block limit, reassignment and departure on oak. | `Inputs.watchPosition` follows the assigned entity only. Amendments wraps hanging sign tickers for client animation. Chronos adapts the outer factory on the server and retains the wrapper for handoff. |
 | Bell | The same replay covered ringing, a moving raider, glow at turn 68, a second strike and a reset. Visits 404 → 11, original bodies 404 → 0, raid searches 61 → 4. | The host still builds the hearing list at the strike and emits sounds and glow. During shaking, 101 ordered increments keep the public age visible. No dormant service. |
 | Jukebox | `Playback` schedules the first of a pulse and the stop deadline. An occupied stopped deck uses `Interval.untilChange` for its saved counters. `EnginePlaybackReplay` matched minimal Forge and 641-mod Auram `579c85d4`: 353 → 25 visits, 353 → 0 original bodies, 10 pulses, two stops, no visits during the stopped span. Tested insertion, load, restart, ejection and saved clocks. | Owner emits pulses, particles and stops. Custom record classes retain the transformed ticker. Amendments' rotation hook returns on the server. |
@@ -145,6 +174,5 @@ recurring owner services. The following counts belong to that earlier build.
 | Area | Implemented and checked | Limits and follow-up |
 | --- | --- | --- |
 | Production workers | `Evolution` and `MachineBatches` apply detached advances at ordered observation slots. The replay includes 256 productive machines across four chunks with an interruption. The owner accepted 807 results from 33 batches. One stale and two late decisions ran inline. `MachineBatchesTest` covers reversed, duplicate, failed and saturated work. | Per-member validation and effects stay on the owner. |
-| Villagers | `Machines.Product` binds both sensor orders and navigation terrain to the same lane. Forge and Auram matched movement, ties, edited terrain, combat, changed targets, dimension transfer and, in Auram, nested Adapt cancellation. The combined run consumed 16 tables for 1,132 answers and six orders per sensor. At equal urgency, three missed turns promote distant work over persistent inherited demand. | Host retains visibility, path search and mutations. |
 | Combined capture | `EngineTrace`, `EngineInventory` and the inspector show 61 accepted jobs on four workers, ten overlapping cross-chunk production pairs and zero dropped records. Across 6,261 block/type mappings and registered operations, two engine and 34 hybrid rows had live evidence. Four topology, 3,526 legacy and 2,864 unobserved rows do not count as conversions. | Counts are per operation, not mods or a TPS measurement. Twelve Thermal siblings were idle only. |
 | Operations | `chronos-3p4t1yol` passed reload, family handoff, switches to 0/1/3 workers and save. The 641-mod cold restart (`chronos-a9roes99`) matched raw chunk NBT and native deserialization at all three checkpoints. With the engine disabled, the furnace resumed at 41 and an authored machine advanced once inline. In `chronos-worlds-Gi1Ak6Uo` a 728-mod client opened a lit furnace and observed synchronized progress in two independent worlds. The inspector showed a player 2.06 blocks away. All three copies loaded exactly one matching production and smoke jar each. | Only for disposable copies. No launcher release or default enablement. |

@@ -19,6 +19,6 @@ abstract class ChronosDispatch implements MachineEngine.Binding {
 
     @Inject(method = "rebind", at = @At("HEAD"))
     private void auramchronos$rebind(CallbackInfo info) {
-        if (MachineEngine.INSTALLED) MachineEngine.change(auramchronos$subject());
+        if (MachineEngine.INSTALLED) MachineEngine.retire(auramchronos$subject());
     }
 }

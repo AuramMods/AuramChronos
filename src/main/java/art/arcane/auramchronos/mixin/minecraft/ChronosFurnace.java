@@ -127,10 +127,7 @@ abstract class ChronosFurnace implements Cooking.Heat<Cooking.Oven> {
         if (litTime <= 0 || items.get(0).isEmpty()) return;
         var machine = (AbstractFurnaceBlockEntity) (Object) this;
         boolean heating = cookingProgress > 0;
-        if (FurnaceServices.recurring(heating)) handle.eachTurn(() -> {
-            if (FurnaceServices.SHARED_RECIPES) quickCheck.getRecipeFor(machine, machine.getLevel());
-            if (heating) FurnaceServices.publish(machine, true);
-        });
+        if (FurnaceServices.recurring(heating)) handle.eachTurn(() -> FurnaceServices.publish(machine, true));
     }
 
     @Unique private String auramchronos$state(AbstractFurnaceBlockEntity furnace) {

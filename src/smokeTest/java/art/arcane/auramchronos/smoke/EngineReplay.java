@@ -26,6 +26,8 @@ import java.util.List;
 
 public final class EngineReplay {
     private static final BlockPos BASE = new BlockPos(325, 225, 8);
+    /** Inline mode has to match the game turn by turn. With workers, late decisions are held to their outcome. */
+    static final boolean EXACT = Integer.getInteger("auramchronos.workers", 1) == 0;
     private final EngineLidReplay lids = new EngineLidReplay();
     private final List<String> reference = new ArrayList<>();
     private final List<String> active = new ArrayList<>();

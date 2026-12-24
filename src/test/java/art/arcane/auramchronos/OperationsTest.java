@@ -1,6 +1,5 @@
 package art.arcane.auramchronos;
 
-import art.arcane.auramchronos.api.DistanceOrder;
 import art.arcane.auramchronos.api.Operations;
 import art.arcane.auramchronos.api.Topology;
 import org.junit.Test;
@@ -140,21 +139,4 @@ public class OperationsTest {
         assertFalse(graph.permits(source, target, Direction.READ));
     }
 
-    @Test public void stableAndDetached() {
-        var random = new Random(104729);
-        for (int size = 0; size < 260; size++) {
-            var points = new ArrayList<DistanceOrder.Point>();
-            var expected = new ArrayList<Integer>();
-            for (int index = 0; index < size; index++) {
-                points.add(new DistanceOrder.Point(size - index, random.nextInt(11) - 5, 0, 0));
-                expected.add(index);
-            }
-            var input = new DistanceOrder.Input(new DistanceOrder.Point(0, 0, 0, 0), points);
-            expected.sort(Comparator.comparingDouble(index -> Math.abs(points.get(index).x())));
-            points.clear();
-            var order = new DistanceOrder().compute(input);
-            assertEquals(size, order.size());
-            for (int rank = 0; rank < size; rank++) assertEquals((int) expected.get(rank), order.index(rank));
-        }
-    }
 }

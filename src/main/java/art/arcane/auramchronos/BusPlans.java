@@ -44,6 +44,7 @@ public final class BusPlans {
         var planner = new Planner();
         machines.register(SCHEMA, IMPORT, Machines.Source.ADAPTED, family, planner);
         machines.register(SCHEMA, EXPORT, Machines.Source.ADAPTED, family, planner);
+        Buses.register(machines);
     }
 
     public static Plan select(IOBusPart part, IPartitionList filter, SchedulingMode mode) {

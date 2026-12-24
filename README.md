@@ -1,6 +1,7 @@
 # AuramChronos
 
-Server simulation for Minecraft 1.20.1, Forge 47.4.10 and Java 17.
+Moves heavy server decisions to worker threads, so factories stop slowing down
+digging and mobs. For Minecraft 1.20.1, Forge 47.4.10 and Java 17.
 
 ## Play
 
@@ -11,8 +12,8 @@ start off. Server operators and the singleplayer host can change these settings.
 
 - `/chronos` shows the current state and a clickable switch.
 - `/chronos workers 4` sets the worker count for this world, even while off.
-  The default is half the reported processors, capped at four. Choose 0 for
-  inline execution or 1–32 for workers.
+  The default is half the reported processors. Choose 1–32, or 0 to run
+  everything on the server thread.
 
 No JVM argument is required. Existing `-Dauramchronos.engine=true` and
 `-Dauramchronos.workers=N` provide defaults until a setting is saved.
@@ -66,14 +67,15 @@ check with its chunk. Reads project only the turns earned so far, including the
 current turn only after that slot. An input change closes the interval first.
 Some effects, such as charging or callbacks, still need an ordered service each turn.
 
-`PredictionLane` schedules detached production batches, spatial indexes for
-busy intake sections, villager sensor orders and reusable navigation terrain.
-Deadline, demand across links, distance and missed turns affect admission.
-World access, recipe callbacks,
-visibility, path selection and inventory mutations stay on the server. A late or
-invalid answer costs one inline calculation, never a wait for the worker. A
-blocked machine waits on its input, not on a thread. Neither a chunk boundary nor
-a mod ID grants permission to run arbitrary game code in parallel.
+Searches run on workers through `PredictionLane`: mob routes, nearby targets,
+Thermal recipes and run planning, AE2 transfer choices, the ways through
+Mekanism's item transporters, recipe lookup for NuclearCraft and Ender IO, and
+places for natural spawning. The server
+copies the inputs, continues, and applies the answer after checking it still
+fits. A machine whose answer is late waits. It is never worked out on the
+server thread instead. One worker is always kept free of factory work for
+players and the mobs near them. World access, chance rolls, transfers and
+callbacks stay on the server.
 
 ## Author a machine
 
@@ -114,6 +116,10 @@ reserves energy or commits a transfer. Disable `grid-automation` to use native
 filter traversal, `grid-charge` for the charger or `thermal-process` for
 metered processors. The engine remains off unless explicitly enabled.
 
-`VanillaMachines`, `Thermal`, `Kitchen`, `Entangled`, `Quantum` and `EntityModels`
-are production bindings. `NoTicker` is a Forge fixture, not counted as coverage.
+To move a search to workers, declare the family `Operations.Pace.PATIENT` and
+answer `Fields.step`, `read`, `holds` and `commit`. See `ThermalStep` and the
+port guide.
+
+`VanillaMachines`, `Thermal`, `Kitchen`, `Entangled` and `Quantum` are
+production bindings. `NoTicker` is a Forge fixture, not counted as coverage.
 The old idle, sleep, range and run dispatch experiments have been removed.

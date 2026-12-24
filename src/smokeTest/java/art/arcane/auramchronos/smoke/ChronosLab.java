@@ -82,11 +82,8 @@ public final class ChronosLab {
     private final ChronosWorkshop workshop = BarrelScan.ENABLED || Integer.getInteger("lab.workshop", 0) > 0
             ? new ChronosWorkshop(modes.length) : null;
     private WorkshopSwitchback switchback;
-    private final GroundRoutes groundRoutes = Boolean.getBoolean("lab.routes") ? new GroundRoutes() : null;
     private final List<String> states = new ArrayList<>();
     private final List<Sample> samples = new ArrayList<>();
-    private final ChronosNavigation navigation = Boolean.getBoolean("lab.navigation") ? new ChronosNavigation() : null;
-    private final List<ChronosNavigation.Sample> routes = new ArrayList<>();
     private int step = -40, phase;
     private BlockPos observationStand;
     private Chronos runtime;
@@ -152,8 +149,6 @@ public final class ChronosLab {
     private boolean generation, travel;
     private final java.util.Set<Villager> observed = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
     private final List<Requests> demand = new ArrayList<>();
-    private SearchDemand searchDemand;
-    static void gateEdit() { if (lab.searchDemand != null) lab.searchDemand.edit(); }
     private Requests observer;
 
     public static final class Requests {
@@ -164,7 +159,6 @@ public final class ChronosLab {
         private transient int depth;
 
         public long clock() { return lab.threads.getCurrentThreadCpuTime(); }
-        public SearchDemand searchDemand() { return lab.searchDemand; }
         public boolean enter() { return depth++ == 0; }
         public void leave() { depth--; }
 
@@ -223,6 +217,15 @@ public final class ChronosLab {
             }
         }
         Files.writeString(Path.of("chronos-loaded.json"), new Gson().toJson(artifacts));
+        if (System.getProperty("lab.load.verify") != null) {
+            LoadLab.verify(event.getServer(), Path.of(System.getProperty("lab.load.verify")));
+            return;
+        }
+        if (Boolean.getBoolean("lab.clientWatch")) return;
+        if (Boolean.getBoolean("lab.load")) {
+            LoadLab.begin(event.getServer());
+            return;
+        }
         if (System.getProperty("lab.verifyEngine") != null || Boolean.getBoolean("lab.engineSwitch")) {
             lifecycle = new EngineLifecycle(event.getServer().overworld());
             return;
@@ -297,7 +300,6 @@ public final class ChronosLab {
             if (!world.addFreshEntity(villager)) throw new AssertionError("Cannot spawn probe villager");
             base.villagers.add(new Probe(villager, new NearestItemSensor(), new NearestLivingEntitySensor<>()));
         }
-        if (navigation != null) navigation.setup(world, base.villagers.get(0).villager.blockPosition());
         for (int index = 0; index < drops; index++) {
             boolean scatter = Boolean.getBoolean("lab.scatter");
             double east = random.nextDouble() * (scatter ? 34 : 26) - (scatter ? 17 : 13);
@@ -526,6 +528,8 @@ public final class ChronosLab {
         engine = null;
         lifecycle = null;
         lab = null;
+        // Some mods leave threads behind that keep the process, and the shared test slot, after a crash.
+        if ("chronos".equals(System.getProperty("auram.smoke")) && event.getServer().isDedicatedServer()) LoadLab.leave(0);
     }
 
     static void checkpointEngine(ServerLevel world) throws IOException {
@@ -553,9 +557,6 @@ public final class ChronosLab {
         if (step == -20 && flow != null) flow.load(world);
         if (step == -5 && flow != null) flow.install(world);
         if (step == -20) for (var base : bases) setup(world, base);
-        if (step == -18 && Boolean.getBoolean("lab.poiReplay")) PoiReplay.run(world, bases.get(0).pos);
-        if (step == -17 && Boolean.getBoolean("lab.groundReplay")) GroundReplay.run(world, bases.get(0).pos);
-        if (groundRoutes != null && step >= -GroundRoutes.STEPS && step < 0) groundRoutes.tick(world, bases.get(0).pos, step + GroundRoutes.STEPS);
         if ((!villages.isEmpty() || workshop != null) && !server.isDedicatedServer() && step == -5) {
             var player = participant(server);
             int offset = boxMenu == null ? (bases.get(areas - 1).pos.getX() - bases.get(0).pos.getX()) / 2 : 6;
@@ -577,11 +578,11 @@ public final class ChronosLab {
             if (server.getCommands().performPrefixedCommand(source.withPermission(0).withSuppressedOutput(), "chronosdebug apply") != 0) {
                 throw new AssertionError("Non-operator changed simulation");
             }
-            commands(server, "observe", "apply items", "workers 2", "capture 2048");
+            commands(server, "observe", "apply detector", "workers 2", "capture 2048");
         }
         if (Boolean.getBoolean("lab.controls") && step == -2) {
-            commands(server, "status", "inspect 20 0", "export", "reset", "off items", "off");
-            if (Chronos.current(world, Chronos.Site.ITEMS) != null) throw new AssertionError("Still active");
+            commands(server, "status", "inspect 20 0", "export", "reset", "off detector", "off");
+            if (Chronos.current(world, Chronos.Site.DETECTOR) != null) throw new AssertionError("Still active");
         }
         if (step > -18 && step < -2 && Boolean.getBoolean("lab.controls")) {
             for (var base : bases) exercise(world, base);
@@ -652,8 +653,6 @@ public final class ChronosLab {
         priorCpu = cpu;
         if (!observed.isEmpty() && step >= warmup) {
             observer = new Requests();
-            if (step == warmup && Boolean.getBoolean("lab.searchDemand")) searchDemand = new SearchDemand();
-            if (searchDemand != null) searchDemand.begin(server.getTickCount());
         }
         if (Boolean.getBoolean("lab.reload") && step == warmup + ticks / 2) {
             reload = server.reloadResources(server.getPackRepository().getSelectedIds());
@@ -675,13 +674,6 @@ public final class ChronosLab {
         if (pulses != null && step >= warmup) pulses.start(world);
         if (flow != null) flow.start(world, step);
         for (var village : villages) village.tick(world, step >= warmup ? step - warmup : step);
-        if (searchDemand != null) searchDemand.start(observed);
-        if (navigation != null && step % 5 == 0) {
-            for (var base : bases) {
-                var route = navigation.measure(threads, world, base.villagers.get(0).villager, step % 10 == 0);
-                if (step >= warmup) routes.add(route);
-            }
-        }
         long probeStart = System.nanoTime();
         if (workshop != null) workshop.probe(world, step);
         if (machines > 0) {
@@ -701,11 +693,6 @@ public final class ChronosLab {
         }
         String site = System.getProperty("lab.site");
         if (site != null && !mode.equals("off")) {
-            if (site.equals("forage") && mode.equals("legacy")) {
-                commands(server, "apply items", "workers " + workers, "capture " + capture);
-                runtime = Chronos.current(server.overworld(), Chronos.Site.ITEMS);
-                return;
-            }
             if (ChronosWorkshop.COMBINED) WorkshopSwitchback.configureMachines(server, "apply");
             if (site.equals("workshop")) {
                 if (mode.equals("slots") && BarrelScan.ENABLED) {
@@ -728,34 +715,12 @@ public final class ChronosLab {
                 runtime = Chronos.current(server.overworld(), Chronos.Site.PICKUP);
                 return;
             }
-            if (site.equals("poi") && mode.equals("ground")) {
-                commands(server, "apply ground", "capture " + capture);
-                runtime = Chronos.current(server.overworld(), Chronos.Site.GROUND);
-                return;
-            }
-            if (site.equals("poi") && mode.equals("routeshadow")) {
-                commands(server, "apply ground", "apply poi", "shadow routes", "workers " + workers, "capture " + capture);
-                runtime = Chronos.current(server.overworld(), Chronos.Site.ROUTES);
-                return;
-            }
-            if (site.equals("poi") && (mode.equals("lazy") || mode.equals("indexed"))) {
-                commands(server, "apply ground", mode.equals("lazy") ? "observe poi" : "apply poi", "capture " + capture);
-                runtime = Chronos.current(server.overworld(), Chronos.Site.POI);
-                return;
-            }
-            boolean memo = mode.equals("memo");
-            boolean burst = mode.equals("burst") || mode.equals("burstshadow");
-            String action = mode.equals("burstshadow") ? "shadow" : memo || burst ? "apply" : mode;
-            commands(server, action + " " + site);
-            if (site.equals("forage") && Boolean.getBoolean("lab.indexed")) commands(server, "apply ground", "apply poi");
-            if (site.equals("forage") || site.equals("explorer")) {
+            commands(server, mode + " " + site);
+            if (site.equals("explorer")) {
                 if (Boolean.getBoolean("lab.forecasts")) commands(server, "shadow furnace", "shadow smoker");
-                if (Boolean.getBoolean("lab.routeForecasts")) commands(server, "apply ground", "apply poi", "shadow routes");
                 if (System.getProperty("lab.jobs") != null) commands(server, "jobs " + Integer.getInteger("lab.jobs"));
             }
             commands(server, "workers " + workers, "capture " + capture);
-            if (burst) commands(server, "ground-burst true");
-            if (memo || site.equals("ground") && workers > 0 && !burst) commands(server, "ground-memo true");
             runtime = Chronos.current(server.overworld(), Chronos.Site.valueOf(site.toUpperCase(java.util.Locale.ROOT)));
             return;
         }
@@ -796,7 +761,6 @@ public final class ChronosLab {
         if (step >= warmup) {
             if (DistanceDemand.FLIGHT) DistanceDemand.endTick();
             if (observer != null) {
-                if (searchDemand != null) searchDemand.end(observed);
                 demand.add(observer);
                 observer = null;
             }
@@ -835,10 +799,6 @@ public final class ChronosLab {
             Files.writeString(Path.of(prefix + "-cadence.json"), new Gson().toJson(cadence.samples));
             cadence = null;
         }
-        if (searchDemand != null) {
-            Files.writeString(Path.of(prefix + "-searches.json"), new Gson().toJson(searchDemand));
-            searchDemand = null;
-        }
         if (switchback != null) {
             Chronos.start(server, Chronos.Mode.OFF, 0);
             Files.writeString(Path.of(prefix + "-arms.json"), new Gson().toJson(switchback.blocks));
@@ -863,10 +823,6 @@ public final class ChronosLab {
                 new Gson().toJson(villages.stream().map(ChronosVillage::result).toList()));
         if (!villages.isEmpty()) Files.writeString(Path.of(prefix + "-goals.json"),
                 new Gson().toJson(villages.stream().map(village -> village.goals(ticks)).toList()));
-        if (navigation != null) {
-            Files.writeString(Path.of(prefix + "-navigation.json"), new Gson().toJson(routes));
-            routes.clear();
-        }
         if (runtime != null) runtime.export(Path.of(prefix + "-trace.json"));
         if (machines >= 2 && phase == modes.length - 1 && server.isDedicatedServer()) {
             server.overworld().getBlockEntity(new BlockPos(325, 75, 8)).setChanged();

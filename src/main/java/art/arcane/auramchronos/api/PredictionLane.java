@@ -7,21 +7,23 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.PriorityBlockingQueue;
-import java.util.concurrent.ThreadPoolExecutor;
-import java.util.concurrent.TimeUnit;
+import java.util.PriorityQueue;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReferenceArray;
 import java.util.concurrent.atomic.LongAdder;
 import java.lang.management.ManagementFactory;
 import java.util.function.BiFunction;
+import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Supplier;
 
 public final class PredictionLane implements AutoCloseable {
     private static final int PROMOTE_AFTER = 3, MEMORY_TICKS = 20, MAX_WAITING_AREAS = 256;
     private static final int FORECAST_PROBES = 32;
+    private static final int GROUP = 16, LONE_GROUP = 4, TOGETHER = 4, FAR = 20;
+    private static final long PLAY_NANOS = 4_000_000;
 
     private record Wait(int deadline, int misses) {}
 
@@ -40,7 +42,8 @@ public final class PredictionLane implements AutoCloseable {
     }
 
     public record Area(String dimension, int chunkX, int chunkZ) {}
-    public enum Purpose { LIVE, SHADOW }
+    /** Play covers players and nearby mobs. It runs first and has a worker that factory batches never occupy. */
+    public enum Purpose { PLAY, LIVE, SHADOW }
     public record Source(String site, Purpose purpose) {}
     private static final Source DIRECT = new Source("DIRECT", Purpose.LIVE);
     public record Priority(Area area, int deadline, int inherited, double distance, Source source) {
@@ -88,7 +91,7 @@ public final class PredictionLane implements AutoCloseable {
     public static final class Ticket<Input, Result> implements Runnable, Comparable<Ticket<?, ?>> {
         private static final Comparator<Ticket<?, ?>> ORDER = Comparator
                 .comparing((Ticket<?, ?> job) -> job.priority.source.purpose)
-                .thenComparingLong(job -> Math.min((long) job.priority.deadline, job.tick + 4L))
+                .thenComparingLong(Ticket::due)
                 .thenComparingInt(job -> job.round)
                 .thenComparing(job -> job.priority, Priority.WITHIN_ROUND).thenComparingLong(job -> job.serial);
         private final Capacity capacity;
@@ -128,6 +131,8 @@ public final class PredictionLane implements AutoCloseable {
         public Answer<Result> ready() { return retired ? null : answer; }
         @Override public int compareTo(Ticket<?, ?> other) { return ORDER.compare(this, other); }
 
+        private long due() { return Math.min((long) priority.deadline, tick + 4L); }
+
         private void release() {
             if (shares.decrementAndGet() == 0) {
                 capacity.bytes.addAndGet(-bytes);
@@ -146,7 +151,7 @@ public final class PredictionLane implements AutoCloseable {
                 try {
                     value = kernel.compute(input);
                     if (value == null) failure = "empty-result";
-                } catch (RuntimeException exception) {
+                } catch (RuntimeException | LinkageError | AssertionError | StackOverflowError problem) {
                     failure = "kernel-failed";
                 }
                 var timing = new Timing(tick, priority.deadline, queued, start, System.nanoTime(), Thread.currentThread().getName());
@@ -198,6 +203,27 @@ public final class PredictionLane implements AutoCloseable {
         }
     }
 
+    private void launch(Runnable task) {
+        crew.execute(task, purpose(task) == Purpose.PLAY);
+    }
+
+    private static Purpose purpose(Runnable task) {
+        return task instanceof Bundle bundle ? bundle.first().priority.source.purpose : first(task).priority.source.purpose;
+    }
+
+    // Purpose and age come first. Tickets break ties by their own rules, bundles by the order they were asked.
+    private static int order(Runnable left, Runnable right) {
+        var one = left instanceof Bundle bundle ? bundle : null;
+        var two = right instanceof Bundle bundle ? bundle : null;
+        if (one == null && two == null) return first(left).compareTo(first(right));
+        int purpose = purpose(left).compareTo(purpose(right));
+        if (purpose != 0) return purpose;
+        long first = one == null ? first(left).due() : one.first().rank, second = two == null ? first(right).due() : two.first().rank;
+        if (first != second) return Long.compare(first, second);
+        if (one == null || two == null) return one == null ? -1 : 1;
+        return Long.compare(one.first().serial, two.first().serial);
+    }
+
     private static Ticket<?, ?> first(Runnable task) {
         return task instanceof Batch batch ? batch.first() : (Ticket<?, ?>) task;
     }
@@ -215,7 +241,7 @@ public final class PredictionLane implements AutoCloseable {
     private final Map<Source, Long> batches = new HashMap<>();
     private long arbitrationNanos;
     private final java.util.Set<Area> crowded = new java.util.HashSet<>();
-    private final ThreadPoolExecutor executor;
+    private final Crew crew;
     private final ArrayList<List<Admission>> admissions = new ArrayList<>();
     private int traceRemaining;
     private long droppedAdmissions;
@@ -230,14 +256,7 @@ public final class PredictionLane implements AutoCloseable {
     public PredictionLane(Limits limits, int capture) {
         this.limits = limits;
         traceRemaining = capture > 0 ? Math.min(4096, capture) : -1;
-        var sequence = new AtomicInteger();
-        executor = limits.workers == 0 ? null : new ThreadPoolExecutor(limits.workers, limits.workers,
-                0, TimeUnit.SECONDS, new PriorityBlockingQueue<>(11, Comparator.comparing(PredictionLane::first)), task -> {
-                    var thread = new Thread(null, task, "Chronos-" + sequence.incrementAndGet(), 0, false);
-                    thread.setDaemon(true);
-                    thread.setPriority(Thread.MIN_PRIORITY);
-                    return thread;
-                });
+        crew = limits.workers == 0 ? null : new Crew(limits.workers, PredictionLane::order);
     }
 
     private void checkOwner() {
@@ -375,10 +394,7 @@ public final class PredictionLane implements AutoCloseable {
         checkOwner();
         if (closed) return decline("closed");
         if (held.containsKey(key)) return decline("duplicate");
-        if (tick != frame) {
-            frame = tick;
-            copied = admitted = 0;
-        }
+        turn(tick);
         if (priority.deadline < tick) return decline("late");
         if (admitted >= limits.batch || copied >= limits.copyNanos) {
             budgetDeclines++;
@@ -423,7 +439,7 @@ public final class PredictionLane implements AutoCloseable {
         held.put(key, ticket);
         areas.put(priority.area, round + 1);
         highWater = Math.max(highWater, capacity.held.get());
-        if (executor == null) ticket.run();
+        if (crew == null) ticket.run();
         else staged.add(ticket);
         return ticket;
     }
@@ -435,6 +451,7 @@ public final class PredictionLane implements AutoCloseable {
 
     public void dispatch() {
         checkOwner();
+        admitRequests();
         if (due.isEmpty() && staged.isEmpty()) return;
         long before = System.nanoTime();
         try {
@@ -460,9 +477,9 @@ public final class PredictionLane implements AutoCloseable {
                         || head.priority.inherited != next.inherited) break;
                 end++;
             }
-            if (end == start + 1) executor.execute(head);
+            if (end == start + 1) launch(head);
             else {
-                executor.execute(new Batch(staged, start, end));
+                launch(new Batch(staged, start, end));
                 batches.merge(source, 1L, Long::sum);
             }
             start = end;
@@ -476,7 +493,7 @@ public final class PredictionLane implements AutoCloseable {
         staged.sort(null);
         staged.removeIf(job -> {
             if (kernel != null && job.kernel != kernel) return false;
-            executor.execute(job);
+            launch(job);
             return true;
         });
     }
@@ -522,10 +539,10 @@ public final class PredictionLane implements AutoCloseable {
 
     private boolean unschedule(Ticket<?, ?> ticket) {
         var batch = ticket.batch;
-        if (batch == null) return staged.remove(ticket) || executor != null && executor.remove(ticket);
-        boolean queued = executor.remove(batch);
+        if (batch == null) return staged.remove(ticket) || crew != null && crew.remove(ticket);
+        boolean queued = crew.remove(batch);
         boolean removed = batch.cancel(ticket);
-        if (queued && !closed && batch.first() != null) executor.execute(batch);
+        if (queued && !closed && batch.first() != null) launch(batch);
         return removed;
     }
 
@@ -543,10 +560,256 @@ public final class PredictionLane implements AutoCloseable {
         }
     }
 
+    /** What one family cost. Capture and landing ran on the server thread, kernels on workers. */
+    public static final class Cost {
+        private long asked, landed, cancelled, failed, captureNanos, arriveNanos, landNanos, kernelNanos;
+        public long asked() { return asked; }
+        public long landed() { return landed; }
+        public long cancelled() { return cancelled; }
+        public long failed() { return failed; }
+        public long captureNanos() { return captureNanos; }
+        public long landNanos() { return landNanos; }
+        /** Server time the lane itself spent on this source, reading its inputs and handing over its answers. */
+        public long laneNanos() { return captureNanos + arriveNanos; }
+        public long kernelNanos() { return kernelNanos; }
+    }
+
+    public record Backlog(int waiting, int out, int arrived, int oldest, int highWater, Map<String, Cost> costs) {}
+
+    /**
+     * A question whose answer stays useful until its inputs change. Nothing expires it. The asker cancels it
+     * when an input changes, and otherwise receives exactly one answer on the owner thread.
+     */
+    public final class Request<Input, Result> {
+        private final Priority priority;
+        private final Operations.Behavior<Input, Result> kernel;
+        private final Supplier<Input> capture;
+        private final Consumer<Answer<Result>> land;
+        private final Cost cost;
+        private final int asked;
+        private final long rank, serial = ++questions;
+        private Input input;
+        private long queued;
+        private volatile boolean cancelled;
+        private volatile Answer<Result> answer;
+        private boolean finished;
+
+        private Request(Priority priority, int tick, Operations.Behavior<Input, Result> kernel, Supplier<Input> capture,
+                        Consumer<Answer<Result>> land) {
+            this.priority = priority;
+            this.kernel = kernel;
+            this.capture = capture;
+            this.land = land;
+            cost = costs.computeIfAbsent(priority.source.site, ignored -> new Cost());
+            asked = tick;
+            // Distance only delays a question by a bounded number of turns, so far work always comes up.
+            rank = tick + (priority.inherited > 0 ? 0 : (long) Math.min(FAR, priority.distance / 16));
+        }
+
+        public boolean pending() { return !finished; }
+        public int asked() { return asked; }
+
+        public void cancel() {
+            checkOwner();
+            if (finished) return;
+            finished = cancelled = true;
+            cost.cancelled++;
+            open.remove(this);
+        }
+
+        private boolean admit() {
+            long start = System.nanoTime();
+            try {
+                input = capture.get();
+            } catch (RuntimeException problem) {
+                report("capture", problem);
+                finish(new Answer<>(null, null, "capture-failed"));
+                return false;
+            } finally {
+                long spent = System.nanoTime() - start;
+                cost.captureNanos += spent;
+                if (urgent()) playCopied += spent;
+                else copied += spent;
+            }
+            queued = System.nanoTime();
+            return input != null && !finished;
+        }
+
+        private boolean urgent() { return priority.source.purpose == Purpose.PLAY; }
+
+        private void compute() {
+            Result value = null;
+            String failure = null;
+            long start = System.nanoTime();
+            var snapshot = input;
+            if (!cancelled && snapshot != null) {
+                try {
+                    value = kernel.compute(snapshot);
+                    if (value == null) failure = "empty-result";
+                } catch (RuntimeException | LinkageError | AssertionError | StackOverflowError problem) {
+                    failure = "kernel-failed";
+                    report("kernel", problem);
+                }
+            }
+            answer = new Answer<>(value, new Timing(asked, priority.deadline, queued, start, System.nanoTime(),
+                    Thread.currentThread().getName()), failure);
+            landed.add(this);
+        }
+
+        private void finish(Answer<Result> result) {
+            if (finished) return;
+            finished = cancelled = true;
+            input = null;
+            open.remove(this);
+            if (result.failure == null) cost.landed++;
+            else cost.failed++;
+            long start = System.nanoTime();
+            try {
+                land.accept(result);
+            } finally {
+                long spent = System.nanoTime() - start;
+                cost.arriveNanos += spent;
+                applied(priority.source, spent);
+            }
+        }
+
+        private void report(String stage, Throwable problem) {
+            if (reported.add(priority.source.site + stage + problem.getClass().getName()))
+                System.getLogger("Chronos").log(System.Logger.Level.WARNING, priority.source.site + " " + stage + " failed", problem);
+        }
+    }
+
+    private final class Bundle implements Runnable {
+        final List<Request<?, ?>> requests;
+        Bundle(List<Request<?, ?>> requests) { this.requests = requests; }
+        Request<?, ?> first() { return requests.get(0); }
+        @Override public void run() { requests.forEach(Request::compute); }
+    }
+
+    private static final Comparator<Request<?, ?>> AGE = Comparator.<Request<?, ?>>comparingLong(job -> job.rank)
+            .thenComparingLong(job -> job.serial);
+    private final PriorityQueue<Request<?, ?>> playQueue = new PriorityQueue<>(AGE), backlog = new PriorityQueue<>(AGE);
+    private final ArrayList<Request<?, ?>> urgent = new ArrayList<>();
+    private final java.util.Set<Request<?, ?>> open = new java.util.LinkedHashSet<>();
+    private final ConcurrentLinkedQueue<Request<?, ?>> landed = new ConcurrentLinkedQueue<>();
+    private final java.util.ArrayDeque<Request<?, ?>> arrived = new java.util.ArrayDeque<>();
+    private final java.util.Set<String> reported = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    private final Map<String, Cost> costs = new HashMap<>();
+    private long questions, playCopied, landNanos = 1_000;
+    private int out, deepest;
+
+    private void turn(int tick) {
+        if (tick == frame) return;
+        frame = tick;
+        copied = playCopied = admitted = 0;
+    }
+
+    /** Asks a worker. The capture runs when there is room, so it always reads the inputs as they are then. */
+    public <Input, Result> Request<Input, Result> request(Priority priority, int tick, Operations.Behavior<Input, Result> kernel,
+            Supplier<Input> capture, Consumer<Answer<Result>> land) {
+        checkOwner();
+        if (crew == null) throw new IllegalStateException("Inline mode has no workers");
+        turn(tick);
+        var request = new Request<>(priority, tick, kernel, capture, land);
+        request.cost.asked++;
+        if (closed) {
+            request.finish(new Answer<>(null, null, "closed"));
+            return request;
+        }
+        open.add(request);
+        deepest = Math.max(deepest, open.size());
+        if (!request.urgent()) backlog.add(request);
+        else if (playQueue.isEmpty() && playCopied < PLAY_NANOS && request.admit()) hurry(request);
+        else if (!request.finished) playQueue.add(request);
+        return request;
+    }
+
+    // Waking a worker costs the server more than the note it hands over, so urgent questions leave a few at a time.
+    private void hurry(Request<?, ?> request) {
+        urgent.add(request);
+        if (urgent.size() == TOGETHER) flush();
+    }
+
+    private void flush() {
+        if (urgent.isEmpty()) return;
+        launch(new Bundle(List.copyOf(urgent)));
+        urgent.clear();
+    }
+
+    private void admitRequests() {
+        if (crew == null || closed) return;
+        var retry = new ArrayList<Request<?, ?>>();
+        while (!playQueue.isEmpty() && playCopied < PLAY_NANOS) {
+            var request = playQueue.poll();
+            if (request.finished) continue;
+            if (request.admit()) hurry(request);
+            else if (!request.finished) retry.add(request);
+        }
+        flush();
+        playQueue.addAll(retry);
+        retry.clear();
+        int group = limits.workers == 1 ? LONE_GROUP : GROUP;
+        long room = (long) Math.max(1, limits.workers - 1) * group * crew.depth();
+        var bundles = new LinkedHashMap<Operations.Behavior<?, ?>, List<Request<?, ?>>>();
+        while (!backlog.isEmpty() && out < room && copied < limits.copyNanos) {
+            var request = backlog.poll();
+            if (request.finished) continue;
+            if (!request.admit()) {
+                if (!request.finished) retry.add(request);
+                continue;
+            }
+            out++;
+            var bundle = bundles.computeIfAbsent(request.kernel, ignored -> new ArrayList<>(group));
+            bundle.add(request);
+            if (bundle.size() == group) launch(new Bundle(bundles.remove(request.kernel)));
+        }
+        bundles.values().forEach(bundle -> launch(new Bundle(bundle)));
+        backlog.addAll(retry);
+    }
+
+    /** Hands over answers on the owner thread. Play lands at once. The rest lands in order within the given time. */
+    public void land(int tick, long budget) {
+        checkOwner();
+        turn(tick);
+        for (var request = landed.poll(); request != null; request = landed.poll()) {
+            request.cost.kernelNanos += request.answer.timing.end - request.answer.timing.start;
+            if (request.urgent()) complete(request);
+            else {
+                out--;
+                arrived.add(request);
+            }
+        }
+        for (long quota = Math.max(1, budget / Math.max(500, landNanos)); quota > 0 && !arrived.isEmpty();) {
+            var request = arrived.poll();
+            if (request.finished) continue;
+            complete(request);
+            quota--;
+        }
+        admitRequests();
+    }
+
+    private static <Result> void complete(PredictionLane.Request<?, Result> request) { request.finish(request.answer); }
+
+    /** Adds server time spent using an answer after it landed. It shapes how many answers land each turn. */
+    public void applied(Source source, long nanos) {
+        costs.computeIfAbsent(source.site, ignored -> new Cost()).landNanos += nanos;
+        if (source.purpose != Purpose.PLAY) landNanos += (nanos - landNanos) / 64;
+    }
+
+    public Backlog backlog() {
+        checkOwner();
+        int waiting = 0, oldest = 0;
+        for (var request : open) {
+            if (request.queued == 0) waiting++;
+            oldest = Math.max(oldest, frame - request.asked);
+        }
+        return new Backlog(waiting, open.size() - waiting, arrived.size(), oldest, deepest, Map.copyOf(costs));
+    }
+
     public Status status() {
         checkOwner();
         return new Status(limits.workers, limits.jobs, capacity.held.get(), capacity.bytes.get(),
-                staged.size() + (executor == null ? 0 : executor.getQueue().size()), executor == null ? 0 : executor.getActiveCount(),
+                staged.size() + (crew == null ? 0 : crew.queued()), crew == null ? 0 : crew.active(),
                 totalCopied, highWater, submitted, expired, cancelled, Map.copyOf(declined),
                 capacity.completed.sum(), capacity.queue.sum(), capacity.elapsed.sum(),
                 capacity.metered ? capacity.cpu.sum() : null, capacity.metered ? capacity.cpu.sum() - capacity.used.sum() : null,
@@ -560,6 +823,11 @@ public final class PredictionLane implements AutoCloseable {
         waiting.clear();
         held.forEach(this::releaseOwner);
         held.clear();
-        if (executor != null) executor.shutdown();
+        for (var request : List.copyOf(open)) request.finish(new Answer<>(null, null, "closed"));
+        playQueue.clear();
+        urgent.clear();
+        backlog.clear();
+        arrived.clear();
+        if (crew != null) crew.close();
     }
 }

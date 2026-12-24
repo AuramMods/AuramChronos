@@ -80,7 +80,7 @@ final class EngineLifecycle {
             if (Chronos.current(world, Chronos.Site.PRODUCTION) == null) throw new AssertionError("Engine missing");
             if (integrated && (world.getBlockEntity(OVEN) != null || MachineEngine.status(world).containsKey("production.accepted")))
                 throw new AssertionError("Unexpected prior world state");
-            if (second && MachineEngine.status(world).get("workers") != Integer.getInteger("auramchronos.workers", 4).longValue())
+            if (second && MachineEngine.status(world).get("workers") != Integer.getInteger("auramchronos.workers", Math.max(1, Runtime.getRuntime().availableProcessors() / 2)).longValue())
                 throw new AssertionError("Prior worker settings survived world switch");
         }
     }

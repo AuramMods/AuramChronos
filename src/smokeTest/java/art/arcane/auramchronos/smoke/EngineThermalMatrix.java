@@ -204,7 +204,7 @@ final class EngineThermalMatrix {
             var state = entry.getValue().state();
             if (enabled) {
                 var expected = reference.get(turn - 1).get(id);
-                if (!expected.equals(state)) throw new AssertionError(id + " turn " + turn + ": " + expected + " vs " + state);
+                if (EngineReplay.EXACT && !expected.equals(state)) throw new AssertionError(id + " turn " + turn + ": " + expected + " vs " + state);
             } else row.put(id, state);
         }
         if (!enabled) reference.add(row);

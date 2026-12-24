@@ -83,7 +83,7 @@ public class ExplorerCornersTest {
     @Test(timeout = 10000) public void nestedPreviewCannotStealOrCancelOuterBands() throws Exception {
         var release = new CountDownLatch(1);
         var entered = new CountDownLatch(1);
-        try (var lane = new PredictionLane(new Limits(2, 32, RESERVATION * 32, 32, 32, Long.MAX_VALUE))) {
+        try (var lane = new PredictionLane(new Limits(3, 32, RESERVATION * 32, 32, 32, Long.MAX_VALUE))) {
             var cache = new ExplorerBands.Cache(lane, 2);
             var outer = new ExplorerBands(cache, ORIGIN, DUE, input -> {
                 if (input.quartZ() == ORIGIN.quartZ() + ROWS) {

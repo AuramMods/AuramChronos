@@ -286,7 +286,7 @@ public final class EngineBusReplay {
         for (var part : parts) state.append(part.getMainNode().isActive() ? '+' : '-');
         state.append(':').append(iron).append(':').append(order);
         if (!enabled) reference.add(state.toString());
-        else if (!reference.get(turn - 1).contentEquals(state)) throw new AssertionError("Factory at " + turn + ": " + reference.get(turn - 1) + " vs " + state);
+        else if (EngineReplay.EXACT && !reference.get(turn - 1).contentEquals(state)) throw new AssertionError("Factory at " + turn + ": " + reference.get(turn - 1) + " vs " + state);
         long delivered = turn < 74 ? 0 : turn < 185 ? 1 : 2;
         if ((items.get(flower) + input) * 3 + local + recovered != delivered * 3 || spent < 0 || spent > delivered * 1600)
             throw new AssertionError("Unbalanced line at " + turn + ": " + state);
