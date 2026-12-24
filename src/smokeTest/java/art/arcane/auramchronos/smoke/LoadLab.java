@@ -65,7 +65,7 @@ public final class LoadLab {
     private final Map<String, Object> report = new LinkedHashMap<>();
     private final Map<Mob, Vec3> positions = new HashMap<>();
     /** One of the longest ticks, how far into the phase it came, and what the time went to. */
-    private record Slow(double millis, double ran, double collecting, double seconds, Map<String, Double> spent) {}
+    private record Slow(double millis, double ran, double collecting, double seconds, Map<String, Double> spent, List<String> seen) {}
     /** Everything measured under one name, over however many times that phase ran. */
     private static final class Pass {
         final Map<String, long[]> costs = new TreeMap<>();
@@ -97,8 +97,12 @@ public final class LoadLab {
     private final Map<String, Long> spentBefore = new HashMap<>();
     private final List<java.lang.management.GarbageCollectorMXBean> collectors = java.lang.management.ManagementFactory.getGarbageCollectorMXBeans();
     private int setup, step = -1, oldest, waiting;
-    private boolean measuring, feeding = true;
-    private long phaseStart, tickStart;
+    private volatile boolean measuring;
+    private boolean feeding = true;
+    private long phaseStart;
+    private volatile long tickStart;
+    /** What the server thread was doing whenever a tick had already taken a quarter of a second. */
+    private final java.util.Queue<String> seen = new java.util.concurrent.ConcurrentLinkedQueue<>();
     private int[] craftsBefore;
     private Map<String, Long> laneBefore = Map.of();
     private long movedBefore, sortedBefore, shopBefore;
@@ -365,9 +369,32 @@ public final class LoadLab {
             double millis = (cost[0] - spentBefore.getOrDefault(name, 0L)) / 1e6;
             if (millis >= 1) spent.put(name, millis);
         });
-        slowest.add(new Slow(elapsed, busy.get(busy.size() - 1), collecting() - collected, seconds, spent));
+        slowest.add(new Slow(elapsed, busy.get(busy.size() - 1), collecting() - collected, seconds, spent, List.copyOf(seen)));
         slowest.sort(java.util.Comparator.comparingDouble(Slow::millis).reversed());
         if (slowest.size() > 5) slowest.remove(5);
+    }
+
+    // A stalled thread is either busy, waiting for something, or waiting for a core. Its state and stack tell which.
+    // Waiting is never right in the middle of a tick, so that is written down at once.
+    private void lookout() {
+        var thread = server.getRunningThread();
+        var watcher = new Thread(() -> {
+            while (thread.isAlive()) {
+                long start = tickStart;
+                boolean late = System.nanoTime() - start > 250_000_000;
+                if (measuring && start != 0 && seen.size() < 40 && (late || thread.getState() != Thread.State.RUNNABLE)) {
+                    long asked = System.nanoTime();
+                    var info = clock.getThreadInfo(thread.getId(), 60);
+                    var frames = java.util.Arrays.stream(info.getStackTrace()).limit(24).map(frame -> frame.getClassName() + "." + frame.getMethodName()).toList();
+                    if (tickStart == start) seen.add((asked - start) / 1_000_000 + " ms, seen after " + (System.nanoTime() - asked) / 1_000_000 + " ms, " + info.getThreadState()
+                            + (info.getLockName() == null ? "" : " on " + info.getLockName() + " held by " + info.getLockOwnerName()) + ": " + String.join(" < ", frames));
+                }
+                java.util.concurrent.locks.LockSupport.parkNanos(10_000_000);
+            }
+        }, "lab-lookout");
+        watcher.setDaemon(true);
+        watcher.setPriority(Thread.MAX_PRIORITY);
+        watcher.start();
     }
 
     private void measure() {
@@ -501,6 +528,7 @@ public final class LoadLab {
 
     @SubscribeEvent(priority = EventPriority.HIGHEST) public static void start(TickEvent.ServerTickEvent event) {
         if (event.phase != TickEvent.Phase.START || active == null) return;
+        active.seen.clear();
         active.tickStart = System.nanoTime();
         active.busyStart = active.clock.getCurrentThreadCpuTime();
         active.collected = active.collecting();
@@ -522,9 +550,11 @@ public final class LoadLab {
     private static void advance(LoadLab lab) throws IOException {
         lab.nether().resetEmptyTime();
         double elapsed = (System.nanoTime() - lab.tickStart) / 1e6;
+        lab.tickStart = 0;
         if (lab.step < 0) {
             if (!lab.prepare()) return;
             lab.step = 0;
+            lab.lookout();
             lab.enter();
             return;
         }

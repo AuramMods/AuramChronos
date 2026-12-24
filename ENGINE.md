@@ -28,11 +28,62 @@ before using it. `route.native`, `recipe.native` and `late.*` in
 Player packets that are waiting when a tick ends are handled before the next one.
 Dig acknowledgements go out at once, after the block changes they refer to.
 
+### What still runs on the server thread
+
+Shares of server thread time in the loaded world with Chronos on, full pack,
+December 24, 2026. Rows overlap where one mod's work happens inside another's.
+
+| Share | Work | Why it is still there |
+| --- | --- | --- |
+| 14% | Datapack functions that run every tick, mostly looking up entities by selector | Commands change the world as they go |
+| 13% | Movement and collision of mobs and dropped items | Has to see the live world in order |
+| 12% | Melee hits, with damage hooks from Adapt and Bewitchment | Each hook may change the result |
+| 9% | Royal Variations choosing victims, one mob at a time | Its rule asks each mob and team live. Only the list of who is near comes from workers. |
+| 7% | Breaking blocks for four players, with Adapt, Cubism and pneumatic drill hooks | This is the play that Chronos protects |
+| 7% | Amendments trying recipes for items lying in a cauldron | One hot spot in generated terrain |
+| 6% | Guard Villagers looking for someone to heal or repair | Its own search in a villager behavior |
+| 3% | Machines and pipes of every kind together | Energy, transfers and chance rolls |
+
 XNet item channels were ported twice and removed. XNet already skips full
 inventories within a pass, so copying them cost the server as much as asking.
 
 Recipe tables that Thermal rebuilds during a reload are read under a lock, and
 every plan remembers which tables it came from.
+
+### Loaded world, 1.0.4
+
+`scripts/chronos.py --load` in the full pack, 8 workers on a 16 core Mac, jar
+`43072911f97e`. 2,800 Thermal machines, 540 machines from other mods, 144 AE2
+networks, 48 Mekanism pipe loops, 560 mobs and four connections that dig without
+pause. Every column pools two passes. Other programs used a quarter to a third
+of the machine. The first column is from one run and the others from the next.
+
+| p99 | Chronos off | On, factory quiet | On, every factory job held 200 ms |
+| --- | --- | --- | --- |
+| Dig started to block broken | 449 ms | 347 ms | 358 ms |
+| Dig packet to acknowledgement | 306 ms | 111 ms | 138 ms |
+| Dug blocks that came back | 12 | 0 | 0 |
+| Mob asked for a route to having one | on the server | 87 ms | 97 ms |
+
+| Server time per tick, same demand | Off | On |
+| --- | --- | --- |
+| Targets, senses and reminders | 35.6 ms | 10.0 ms |
+| Mob routes | 10.7 ms | 0.9 ms |
+| Villager places | 8.5 ms | 0.2 ms |
+| Mekanism item transporters | 2.4 ms | 2.0 ms |
+| AE2 buses | 1.6 ms | 1.3 ms |
+| Natural spawning | 1.1 ms | 0.5 ms |
+| Thermal | 1.0 ms | 0.9 ms |
+| NuclearCraft and Ender IO recipes | 0.6 ms | 0.3 ms |
+
+None of the searches ran on the server thread while Chronos was on. With jobs
+held, eight workers finished 31,657 crafts and 771,968 AE2 transfers. Two
+finished 22,747 and 79,424. AE2 and Mekanism save little here because most of a
+transfer is the transfer itself.
+
+RoadArchitect stops the server while it plans roads, with or without Chronos.
+That happened once per run for 350 to 600 ms. In two of three runs it pushed
+the p99 of the busy phase past the limits, to 843 ms for a dig.
 
 ## Thermal and AE2, 1.0.2
 

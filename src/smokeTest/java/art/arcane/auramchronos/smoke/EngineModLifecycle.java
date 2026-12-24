@@ -20,8 +20,9 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.entity.BlockEntity;
 
 final class EngineModLifecycle {
-    // Thermal looks for work every ten turns. Chronos is switched off in between, which can cost a waiting machine one more round.
-    private static final int LATEST_START = EngineReplay.EXACT ? 10 : 25;
+    // Thermal looks for work every ten turns. This run always switches to workers and then turns Chronos off, however it
+    // was started. A machine that was waiting for its answer at that moment starts one round later.
+    private static final int LATEST_START = 25;
     private final BlockPos processor, host;
     private BlockEntity original;
     private ExportBusPart bus;
