@@ -122,7 +122,8 @@ public final class LoadLab {
 
     private static final int STAY = 200;
     private record Arrival(Mob mob, int tick) {}
-    private final java.util.ArrayDeque<Arrival> arrivals = new java.util.ArrayDeque<>();
+    // World generation adds its mobs from threads of its own.
+    private final java.util.Queue<Arrival> arrivals = new java.util.concurrent.ConcurrentLinkedQueue<>();
     /** Natural spawning runs all the time. What it makes is counted and leaves after a while, as mobs do when players move about. */
     @SubscribeEvent public static void spawned(net.minecraftforge.event.entity.living.MobSpawnEvent.FinalizeSpawn event) {
         if (active == null || event.getSpawnType() == net.minecraft.world.entity.MobSpawnType.COMMAND) return;
