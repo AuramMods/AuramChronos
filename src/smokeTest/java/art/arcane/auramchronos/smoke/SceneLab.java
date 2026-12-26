@@ -121,8 +121,12 @@ public final class SceneLab {
             boolean joined = true;
             for (int place = 0; place < watchers.size(); place++) joined &= watchers.get(place).join(server, "watcher" + place);
             if (!joined || turn++ < 0) return false;
-            if (turn == 1) for (int place = 0; place < stages.size(); place++) watchers.get(place).visit(world, stages.get(place).middle);
-            if (turn < SETTLE || !stages.stream().allMatch(stage -> ready(stage.middle))) return false;
+            boolean settled = turn >= SETTLE;
+            if (turn % 20 == 1) for (int place = 0; place < stages.size(); place++) if (!watchers.get(place).stands(world, stages.get(place).middle)) {
+                watchers.get(place).visit(world, stages.get(place).middle);
+                settled = false;
+            }
+            if (!settled || turn % 20 != 1 || !stages.stream().allMatch(stage -> ready(stage.middle))) return false;
             for (var stage : stages) try { stage.scene.build(world, stage.middle); } catch (Throwable problem) { fail(stage, problem); }
             built = true;
             turn = 0;

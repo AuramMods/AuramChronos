@@ -35,6 +35,11 @@ final class ArsHelpers implements Scene {
         return found == null ? "none" : found.subtract(starbuncle.blockPosition()).toShortString();
     }
 
+    // In the full pack a jar is listed twice.
+    private static String jars(ServerLevel world, BlockPos at) {
+        return "jars " + SourceUtil.canTakeSource(at, world, 6).stream().map(jar -> jar.getCurrentPos().subtract(at).toShortString()).distinct().toList();
+    }
+
     @Override public String watch(ServerLevel world, BlockPos middle, int turn) {
         if (turn < 20) return null;
         var at = starbuncle.blockPosition();
@@ -43,12 +48,12 @@ final class ArsHelpers implements Scene {
         seen.add(berry(world, at.offset(10, 3, -10), 3));
         seen.add(berry(world, at.offset(11, 0, 0), 3));
         seen.add(berry(world, at.offset(2, 0, 2), 1));
-        seen.add("jars " + SourceUtil.canTakeSource(at, world, 6).size());
+        seen.add(jars(world, at));
         world.setBlock(at.offset(-6, 2, 6), block("source_jar").defaultBlockState(), 2 | 16);
-        seen.add("jars " + SourceUtil.canTakeSource(at, world, 6).size());
+        seen.add(jars(world, at));
         ((SourceJarTile) world.getBlockEntity(at.offset(-6, 2, 6))).addSource(1000);
-        seen.add("jars " + SourceUtil.canTakeSource(at, world, 6).size());
-        if (!seen.equals(List.of("none", "10, 3, -10", "none", "none", "jars 0", "jars 0", "jars 1"))) throw new AssertionError("The helpers saw " + seen);
+        seen.add(jars(world, at));
+        if (!seen.equals(List.of("none", "10, 3, -10", "none", "none", "jars []", "jars []", "jars [-6, 2, 6]"))) throw new AssertionError("The helpers saw " + seen);
         return "the helpers saw " + seen;
     }
 }
