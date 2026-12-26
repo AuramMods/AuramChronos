@@ -121,7 +121,7 @@ public final class SceneLab {
     private boolean attend() {
         boolean all = true;
         for (int place = 0; place < stages.size(); place++) if (!watchers.get(place).stands(world, stages.get(place).middle)) {
-            System.out.println("Chronos scenes: watcher" + place + " was at " + watchers.get(place).player().position() + " in " + watchers.get(place).player().level().dimension().location());
+            if (turn % 100 == 0) System.out.println("Chronos scenes: waiting for watcher" + place);
             watchers.get(place).visit(world, stages.get(place).middle);
             all = false;
         }

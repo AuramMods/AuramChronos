@@ -17,6 +17,9 @@ public final class Scenes {
     private record Entry(String mod, Supplier<Supplier<Scene>> scene) {}
     private static final List<Entry> ALL = List.of(
             new Entry("minecraft", () -> DatapackSelectors::new),
+            new Entry("minecraft", () -> FullGrids::new),
+            new Entry("minecraft", () -> PlacesAround::new),
+            new Entry("bewitchment", () -> WardedHusk::new),
             new Entry("royalvariations", () -> RoyalVictims::new),
             new Entry("royalvariations", () -> RoyalGaze::new),
             new Entry("guardvillagers", () -> VillageHelp::new),

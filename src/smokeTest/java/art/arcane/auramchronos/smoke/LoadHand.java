@@ -109,8 +109,8 @@ final class LoadHand extends SimpleChannelInboundHandler<Packet<?>> {
         player.teleportTo(world, perch.getX() + .5, perch.getY(), perch.getZ() + .5, 0, 90);
     }
 
-    /** The pack takes new players back to where they choose an origin, a moment after they were sent somewhere. */
-    boolean stands(ServerLevel world, BlockPos middle) { return player.level() == world && player.blockPosition().distManhattan(middle.above(10)) < 4; }
+    /** While their origin is being prepared, the pack makes new players spectators, whom mobs do not see. */
+    boolean stands(ServerLevel world, BlockPos middle) { return player.level() == world && !player.isSpectator() && player.blockPosition().distManhattan(middle.above(10)) < 4; }
 
     /** The pack holds new players in a dimension of their own until they have chosen where to begin. */
     static void selectOrigin(ServerPlayer player) {
