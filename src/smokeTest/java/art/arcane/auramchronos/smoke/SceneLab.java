@@ -12,6 +12,7 @@ import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.GameRules;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.eventbus.api.EventPriority;
@@ -53,7 +54,7 @@ public final class SceneLab {
     private List<Stage> stages = List.of();
     private boolean on, built;
     private int turn, round;
-    private BlockPos zoo;
+    private BlockPos zoo, yard;
     /** One player over each scene. The first one also goes along to the zoo. */
     private final List<LoadHand> watchers = new ArrayList<>();
     private final List<EntityType<?>> kinds = new ArrayList<>();
@@ -148,6 +149,45 @@ public final class SceneLab {
         for (var leftover : world.getEntitiesOfClass(Entity.class, new AABB(middle).inflate(reach))) if (!(leftover instanceof net.minecraft.world.entity.player.Player)) leftover.discard();
     }
 
+    private static final int ROW = 12, GAP = 3, TRIAL = 160;
+    private List<BlockState> machines;
+
+    /** Every kind of machine for a while, powered and fed with ordinary things. False when there are none left. */
+    private boolean workshop() {
+        if (machines == null) {
+            machines = Boolean.getBoolean("lab.machines") ? Census.tickers(world, new BlockPos(8, FLOOR, 2056)) : List.of();
+            turn = round = 0;
+        }
+        int first = round * ROW * ROW;
+        if (turn == 0) {
+            if (first >= machines.size()) return false;
+            if (yard == null || yard.getX() != round / 2 * 128 + 8) {
+                force(yard = new BlockPos(round / 2 * 128 + 8, FLOOR, 2056));
+                watchers.get(0).visit(world, yard);
+            }
+            if (!ready(yard)) return true;
+            System.out.println("Chronos workshop: " + first + " of " + machines.size());
+        }
+        for (int place = 0; place < ROW * ROW && first + place < machines.size(); place++) {
+            var pos = yard.offset((place % ROW - ROW / 2) * GAP, 0, (place / ROW - ROW / 2) * GAP);
+            try {
+                if (turn == 0) Census.place(world, pos, machines.get(first + place));
+                else if (turn == TRIAL - 1) Census.clear(world, pos);
+                else if (turn % 20 == 10) Census.feed(world, pos, round + turn / 20);
+            } catch (Throwable problem) {
+                if (turn == 0) unmade.add(machines.get(first + place).getBlock() + ": " + problem);
+            }
+        }
+        // The first turns set things up and compile code.
+        Census.counting = turn > 40 && turn < TRIAL - 1;
+        turn = (turn + 1) % TRIAL;
+        if (turn == 0) {
+            round++;
+            clear(yard, 40);
+        }
+        return true;
+    }
+
     /** A crowd of kinds that have nothing to do with each other, fenced in together. False when there are none left. */
     private boolean zoo() {
         if (turn == 0) {
@@ -171,6 +211,7 @@ public final class SceneLab {
             }
             round++;
         }
+        Census.counting = turn > 20;
         turn = (turn + 1) % LIFE;
         return true;
     }
@@ -178,6 +219,8 @@ public final class SceneLab {
     private void save() throws IOException {
         report.put("zoo", Map.of("kinds", kinds.size(), "lived", lived, "unmade", unmade));
         report.put("patches", Patch.report());
+        report.put("mobCosts", Census.mobs());
+        report.put("machineCosts", Census.machines());
         report.put("faults", faults);
         Files.writeString(Path.of("scenes.json"), new GsonBuilder().setPrettyPrinting().create().toJson(report));
     }
@@ -204,7 +247,8 @@ public final class SceneLab {
             command("chronos on");
             Patch.clear();
             raise(1);
-        } else if (zoo()) return;
+        } else if (machines == null && zoo()) return;
+        else if (workshop()) return;
         else finish();
     }
 
