@@ -6,6 +6,7 @@ import net.minecraft.world.level.entity.EntityTypeTest;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.scores.Objective;
 import net.minecraft.world.scores.Scoreboard;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -48,7 +49,7 @@ public final class Selectors {
         void auramchronos$needs(Needs needs);
     }
 
-    /** Everyone who ever got a score for one objective. Whoever lost it again is dropped the next time somebody asks. */
+    /** Everyone with a score, by objective. */
     public static final class Holders {
         // Entities go by their id. A name that is no id is a player, or made up by a datapack.
         private final Map<Objective, Map<String, UUID>> names = new WeakHashMap<>();
@@ -57,6 +58,16 @@ public final class Selectors {
             UUID id = null;
             if (name.length() == 36) try { id = UUID.fromString(name); } catch (IllegalArgumentException ignored) {}
             names.computeIfAbsent(objective, unused -> new HashMap<>()).put(name, id);
+        }
+
+        /** One objective, or every one of them when it is null, as the game's own reset does. */
+        public synchronized void remove(@Nullable Objective objective, String name) {
+            if (objective == null) {
+                names.values().forEach(all -> all.remove(name));
+                return;
+            }
+            var all = names.get(objective);
+            if (all != null) all.remove(name);
         }
 
         synchronized List<Entity> in(ServerLevel world, Scoreboard scores, Objective objective) {
@@ -71,7 +82,8 @@ public final class Selectors {
                     if (entity != null) found.add(entity);
                 }
             }
-            for (var player : world.players()) if (all.containsKey(player.getScoreboardName())) found.add(player);
+            // A player goes by name. A datapack may also have used their id.
+            for (var player : world.players()) if (all.containsKey(player.getScoreboardName()) && !found.contains(player)) found.add(player);
             return found;
         }
 
@@ -133,7 +145,9 @@ public final class Selectors {
         boolean checking = roster != null && PATCH.checking();
         long start = checking ? System.nanoTime() : 0;
         var candidates = roster == null ? null : candidates(world, roster, needs);
-        boolean nobody = candidates != null && candidates.stream().noneMatch(entity -> entity.getBoundingBox().intersects(area));
+        // The game also looks at the parts of large monsters here, and a part is not on any list.
+        boolean nobody = candidates != null && candidates.stream().noneMatch(entity -> entity.getBoundingBox().intersects(area))
+                && world.getPartEntities().stream().noneMatch(part -> part.getBoundingBox().intersects(area));
         if (nobody && !checking) return;
         long middle = checking ? System.nanoTime() : 0;
         int before = found.size();

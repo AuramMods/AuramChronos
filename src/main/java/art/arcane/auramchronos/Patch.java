@@ -50,9 +50,11 @@ public final class Patch {
     /** Runs when a server has stopped. Whatever a patch remembers about a world would otherwise keep that world in memory. */
     public static synchronized void whenStopped(Runnable forget) { ENDINGS.add(forget); }
 
-    static synchronized void stopped(MinecraftServer server) {
+    static synchronized void stopped() {
         ENDINGS.forEach(Runnable::run);
-        refresh(server);
+        // The switches of the last world know its server, and would keep it in memory on the title screen.
+        switches = name -> false;
+        for (var patch : ALL.values()) patch.on = false;
     }
 
     /** Whether to run the original beside this call. */

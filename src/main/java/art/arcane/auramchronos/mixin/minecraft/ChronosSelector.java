@@ -71,6 +71,10 @@ abstract class ChronosSelectorText {
 abstract class ChronosBoard implements Selectors.Board {
     @Unique private final Selectors.Holders auramchronos$holders = new Selectors.Holders();
     @Override public Selectors.Holders auramchronos$holders() { return auramchronos$holders; }
+
+    /** Every score that goes away goes through here, also when a mob dies. */
+    @Inject(method = "resetPlayerScore", at = @At("HEAD"))
+    private void auramchronos$drop(String owner, Objective objective, CallbackInfo info) { auramchronos$holders.remove(objective, owner); }
 }
 
 /** A score exists from here on, whichever way it was made. */

@@ -220,7 +220,7 @@ public final class MachineEngine extends EventOrder<TickingBlockEntity> {
 
     @SubscribeEvent public static void stopped(ServerStoppedEvent event) {
         servers.remove(event.getServer());
-        Patch.stopped(event.getServer());
+        Patch.stopped();
     }
 
     private record Adapter<Live extends BlockEntity>(BlockEntityTicker<Live> original) implements BlockEntityTicker<Live> {
