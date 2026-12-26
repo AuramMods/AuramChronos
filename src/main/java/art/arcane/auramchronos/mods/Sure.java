@@ -20,13 +20,19 @@ final class Sure {
         return checked(patch, quick, original, same);
     }
 
-    /** Runs both and returns what the original says. */
+    private static boolean turns;
+
+    /** Runs both and returns what the original says. Whoever goes first pays for fetching the blocks, so they take turns. */
     static <Answer> Answer checked(Patch patch, Supplier<Answer> quick, Supplier<Answer> original, BiPredicate<Answer, Answer> same) {
+        boolean first = turns = !turns;
         long start = System.nanoTime();
-        var answer = quick.get();
+        var one = first ? quick.get() : original.get();
         long middle = System.nanoTime();
-        var expected = original.get();
-        patch.compare(middle - start, answer == null ? 0 : System.nanoTime() - middle);
+        var other = first ? original.get() : quick.get();
+        long end = System.nanoTime();
+        var answer = first ? one : other;
+        var expected = first ? other : one;
+        patch.compare(first ? middle - start : end - middle, answer == null ? 0 : first ? end - middle : middle - start);
         if (answer != null && !same.test(answer, expected)) patch.wrong(() -> answer + " instead of " + expected);
         return expected;
     }

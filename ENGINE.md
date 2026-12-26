@@ -47,7 +47,6 @@ These run on the server thread and only cut work out. Each has a name in
 | `royalvariations` | Every undead mob and enderman, every other turn | Asked everyone within 20 blocks about teams and owners, then about one effect | Lists once a turn who has the effect |
 | `guardvillagers` | Every villager, three times a turn. Every mob that targets or hurts a villager. | Went through everyone in sight, then asked about the villager's trade. Went through every mob around. | Asks about the trade first, and whether a guard or golem is near |
 | `amendments` | Every item lying in a cauldron, every turn | Tried every crafting recipe with every container the liquid fits | Remembers contents that made nothing, for up to five seconds |
-| `dreamtinker` | Every mob that picks a target | Went through the gear of everyone in follow range for one trait | Lists once a turn who wears it |
 | `occultism` | Spirits with a machine to run, and lumberjacks | Read the whole work area block by block, up to a million blocks | Goes to the blocks that hold something, or to the logs |
 | `astral_dimension` | Everything alive, every turn, and every player | Read the blocks beside it for a cactus, and looked for the nearest player to check for one helmet | Asks whether the ground holds such a cactus, and whether anyone wears the helmet |
 | `ars_nouveau` | Starbuncles, whirlisprigs and machines that take source | Read every block around them | Goes to the berries, plants and jars |
@@ -71,7 +70,6 @@ the shares and not the milliseconds.
 | `royalvariations` | 132 µs | 0.1 µs, and 1.4 ms once a turn | 138 | 17 ms |
 | `selectors` | 38 µs | 0.2 µs | 246 | 9 ms |
 | `guardvillagers` | 25 µs | 0.2 µs | 329 | 8 ms |
-| `dreamtinker` | 5 µs | 0.1 µs, and 1.8 ms in three turns of ten | 25 | nothing yet |
 
 Together that is about 9% of a tick. In a separate run of the full pack, 903
 kinds of mob lived among each other. 3.1 million patched calls gave the same

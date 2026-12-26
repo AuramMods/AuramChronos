@@ -25,7 +25,6 @@ public final class Scenes {
             new Entry("guardvillagers", () -> VillageHelp::new),
             new Entry("guardvillagers", () -> VillageDefence::new),
             new Entry("amendments", () -> CauldronReaction::new),
-            new Entry("dreamtinker", () -> GoldenFace::new),
             new Entry("twilightforest", () -> NagaCharge::new),
             new Entry("twilightforest", () -> RedcapTnt::new),
             new Entry("occultism", () -> SpiritWork::new),
