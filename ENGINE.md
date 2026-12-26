@@ -33,6 +33,29 @@ through a lock-free inbox, and `CrewTest` freezes a worker to prove it.
 Player packets that are waiting when a tick ends are handled before the next one.
 Dig acknowledgements go out at once, after the block changes they refer to.
 
+## Searches that no longer happen
+
+Many searches need no worker, because the answer is certain before they start.
+These run on the server thread and only cut work out. Each has a name in
+`/chronosdebug family` and follows `/chronos on`.
+
+| Name | What asked | What it did | What happens now |
+| --- | --- | --- | --- |
+| `selectors` | Commands and datapacks with `@e[tag=…]` or `@e[scores=…]`, 34 of them every turn from the gun datapack alone | Tested every entity of every dimension | `Roster` knows who has which tag, and the scoreboard who ever got a score. Only those are tested. |
+| `royalvariations` | Every undead mob and enderman, every other turn | Asked everyone within 20 blocks about teams and owners, then about one effect | Lists once a turn who has the effect |
+| `guardvillagers` | Every villager, three times a turn. Every mob that targets or hurts a villager. | Went through everyone in sight, then asked about the villager's trade. Went through every mob around. | Asks about the trade first, and whether a guard or golem is near |
+| `amendments` | Every item lying in a cauldron, every turn | Tried every crafting recipe with every container the liquid fits | Remembers contents that made nothing, for up to five seconds |
+| `dreamtinker` | Every mob that picks a target | Went through the gear of everyone in follow range for one trait | Lists once a turn who wears it |
+
+A search that might find somebody still runs as the mod wrote it. The lists are
+made at most once a turn, so someone who gets an effect or puts on gear is
+noticed the turn after.
+
+A test world runs the original beside every patched call and compares. A patch
+that disagrees is switched off and named. See the
+[guide](https://github.com/AuramMods/Auram/blob/main/docs/CHRONOS_PORTING.md#patch-a-search-in-another-mod)
+for adding one.
+
 ### What still runs on the server thread
 
 Shares of server thread time in the loaded world with Chronos on, full pack,

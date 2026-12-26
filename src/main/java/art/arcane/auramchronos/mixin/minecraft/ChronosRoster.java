@@ -1,20 +1,14 @@
 package art.arcane.auramchronos.mixin.minecraft;
 
 import art.arcane.auramchronos.Roster;
-import art.arcane.auramchronos.Searches;
-import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.util.AbortableIterationConsumer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.entity.EntityAccess;
 import net.minecraft.world.level.entity.EntityLookup;
-import net.minecraft.world.level.entity.EntityTypeTest;
-import net.minecraft.world.level.entity.LevelEntityGetterAdapter;
 import net.minecraft.world.level.entity.PersistentEntitySectionManager;
-import net.minecraft.world.phys.AABB;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -44,21 +38,6 @@ abstract class ChronosRoster implements Roster.Holder {
         var gone = original.call(all, id);
         if (gone != null) auramchronos$roster.remove((EntityAccess) gone);
         return gone;
-    }
-
-    @WrapMethod(method = "getEntities")
-    private <U extends EntityAccess> void auramchronos$everywhere(EntityTypeTest<EntityAccess, U> test, AbortableIterationConsumer<U> visitor, Operation<Void> original) {
-        Searches.everywhere(auramchronos$roster, test, visitor, seen -> original.call(test, seen));
-    }
-}
-
-@Mixin(LevelEntityGetterAdapter.class)
-abstract class ChronosNearby {
-    @Shadow @Final private EntityLookup<?> visibleEntities;
-
-    @WrapMethod(method = "get(Lnet/minecraft/world/level/entity/EntityTypeTest;Lnet/minecraft/world/phys/AABB;Lnet/minecraft/util/AbortableIterationConsumer;)V")
-    private <U extends EntityAccess> void auramchronos$near(EntityTypeTest<EntityAccess, U> test, AABB area, AbortableIterationConsumer<U> visitor, Operation<Void> original) {
-        Searches.near(((Roster.Holder) visibleEntities).auramchronos$roster(), test, area, visitor, seen -> original.call(test, area, seen));
     }
 }
 

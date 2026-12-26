@@ -108,9 +108,9 @@ public final class Selectors {
     /** A search through a whole world. */
     public static void everywhere(ServerLevel world, Needs needs, EntityTypeTest<Entity, ?> type, Predicate<Entity> test, List<Entity> found, int limit, Runnable original) {
         var roster = PATCH.on() && needs != null ? Roster.of(world) : null;
-        boolean checking = roster != null && roster.mine() && PATCH.checking();
+        boolean checking = roster != null && PATCH.checking();
         long start = checking ? System.nanoTime() : 0;
-        var candidates = roster == null || !roster.mine() ? null : candidates(world, roster, needs);
+        var candidates = roster == null ? null : candidates(world, roster, needs);
         if (candidates == null) {
             original.run();
             return;
@@ -130,9 +130,9 @@ public final class Selectors {
     /** A search within an area. Certain only when nobody who may pass is near it. */
     public static void near(ServerLevel world, Needs needs, AABB area, List<Entity> found, Runnable original) {
         var roster = PATCH.on() && needs != null ? Roster.of(world) : null;
-        boolean checking = roster != null && roster.mine() && PATCH.checking();
+        boolean checking = roster != null && PATCH.checking();
         long start = checking ? System.nanoTime() : 0;
-        var candidates = roster == null || !roster.mine() ? null : candidates(world, roster, needs);
+        var candidates = roster == null ? null : candidates(world, roster, needs);
         boolean nobody = candidates != null && candidates.stream().noneMatch(entity -> entity.getBoundingBox().intersects(area));
         if (nobody && !checking) return;
         long middle = checking ? System.nanoTime() : 0;

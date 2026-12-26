@@ -156,7 +156,7 @@ public final class MachineEngine extends EventOrder<TickingBlockEntity> {
 
     /** Decisions that belong to players and mobs rather than to a block. They can be switched off by name while diagnosing. */
     private static final List<String> SERVICES = List.of("play", "route", "sight", Lookups.FAMILY, Freight.FAMILY, Spawning.FAMILY,
-            Searches.NEAR, Searches.EVERYWHERE, Selectors.FAMILY);
+            Selectors.FAMILY);
 
     static boolean allows(MinecraftServer server, String service) {
         var session = servers.get(server);

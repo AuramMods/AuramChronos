@@ -35,8 +35,7 @@ import java.util.Random;
  */
 @Mod.EventBusSubscriber(modid = "auramchronos_smoke")
 public final class SceneLab {
-    private static final int FLOOR = LoadArena.FLOOR, SPACING = 64, SETTLE = 40, CROWD = 24, LIFE = 120;
-    private static final BlockPos ZOO = new BlockPos(8, FLOOR, 1032);
+    private static final int FLOOR = LoadArena.FLOOR, SPACING = 64, SETTLE = 40, CROWD = 30, LIFE = 80, STAY = 12;
     private static SceneLab active;
 
     private static final class Stage {
@@ -54,6 +53,9 @@ public final class SceneLab {
     private List<Stage> stages = List.of();
     private boolean on, built;
     private int turn, round;
+    private BlockPos zoo;
+    /** One player over each scene. The first one also goes along to the zoo. */
+    private final List<LoadHand> watchers = new ArrayList<>();
     private final List<EntityType<?>> kinds = new ArrayList<>();
     private final List<String> unmade = new ArrayList<>();
     private int lived;
@@ -73,7 +75,6 @@ public final class SceneLab {
             for (var kind : ForgeRegistries.ENTITY_TYPES) kinds.add(kind);
             java.util.Collections.shuffle(kinds, new Random(104729));
         }
-        force(ZOO);
     }
 
     static void begin(MinecraftServer server) { active = new SceneLab(server); }
@@ -93,7 +94,8 @@ public final class SceneLab {
         for (var scene : Scenes.installed()) next.add(new Stage(scene, new BlockPos(8 + next.size() * SPACING, FLOOR, 8 + row * SPACING * 2)));
         stages = next;
         stages.forEach(stage -> force(stage.middle));
-        turn = -SETTLE;
+        while (watchers.size() < stages.size()) watchers.add(new LoadHand(server, stages.get(watchers.size()).middle.above(10)));
+        turn = -1;
         built = false;
     }
 
@@ -115,7 +117,11 @@ public final class SceneLab {
     /** Whether every scene has come to its end. */
     private boolean play() {
         if (!built) {
-            if (turn++ < 0 || !stages.stream().allMatch(stage -> ready(stage.middle))) return false;
+            boolean joined = true;
+            for (int place = 0; place < watchers.size(); place++) joined &= watchers.get(place).join(server, "watcher" + place);
+            if (!joined || turn++ < 0) return false;
+            if (turn == 1) for (int place = 0; place < stages.size(); place++) watchers.get(place).visit(world, stages.get(place).middle);
+            if (turn < SETTLE || !stages.stream().allMatch(stage -> ready(stage.middle))) return false;
             for (var stage : stages) try { stage.scene.build(world, stage.middle); } catch (Throwable problem) { fail(stage, problem); }
             built = true;
             turn = 0;
@@ -130,23 +136,35 @@ public final class SceneLab {
 
     private void record(String name) {
         var rows = new LinkedHashMap<String, Object>();
+        System.out.println("Chronos scenes: " + name + " done");
         for (var stage : stages) {
             rows.put(stage.scene.getClass().getSimpleName(), (stage.failed ? "FAILED " : "") + stage.end);
-            for (var leftover : world.getEntitiesOfClass(Entity.class, new AABB(stage.middle).inflate(SPACING / 2.0 - 2))) leftover.discard();
+            clear(stage.middle, SPACING / 2 - 2);
         }
         report.put(name, rows);
+    }
+
+    private void clear(BlockPos middle, int reach) {
+        for (var leftover : world.getEntitiesOfClass(Entity.class, new AABB(middle).inflate(reach))) if (!(leftover instanceof net.minecraft.world.entity.player.Player)) leftover.discard();
     }
 
     /** A crowd of kinds that have nothing to do with each other, fenced in together. False when there are none left. */
     private boolean zoo() {
         if (turn == 0) {
-            for (var old : world.getEntitiesOfClass(Entity.class, new AABB(ZOO).inflate(40))) old.discard();
+            if (zoo != null) clear(zoo, 40);
             if (round * CROWD >= kinds.size()) return false;
+            // LimitedChunks lets go of ground no player has visited for a while, so the zoo moves on before that.
+            if (round % STAY == 0 && (zoo == null || zoo.getX() != round / STAY * 128 + 8)) {
+                force(zoo = new BlockPos(round / STAY * 128 + 8, FLOOR, 1032));
+                watchers.get(0).visit(world, zoo);
+            }
+            if (!ready(zoo)) return true;
+            if (round % 10 == 0) System.out.println("Chronos zoo: " + round * CROWD + " of " + kinds.size());
             for (int place = 0; place < CROWD && round * CROWD + place < kinds.size(); place++) {
                 var kind = kinds.get(round * CROWD + place);
                 try {
                     if (!(kind.create(world) instanceof Mob mob)) continue;
-                    mob.moveTo(ZOO.getX() + place % 6 * 5 - 12, FLOOR, ZOO.getZ() + place / 6 * 5 - 8, 0, 0);
+                    mob.moveTo(zoo.getX() + place % 6 * 5 - 12, FLOOR, zoo.getZ() + place / 6 * 5 - 10, 0, 0);
                     mob.setPersistenceRequired();
                     if (world.addFreshEntity(mob)) lived++;
                 } catch (Throwable problem) { unmade.add(EntityType.getKey(kind) + ": " + problem); }
@@ -180,7 +198,7 @@ public final class SceneLab {
             command("chronos on");
             Patch.clear();
             raise(1);
-        } else if (!ready(ZOO) || zoo()) return;
+        } else if (zoo()) return;
         else finish();
     }
 

@@ -1,7 +1,7 @@
 package art.arcane.auramchronos.mods;
 
 import art.arcane.auramchronos.Patch;
-import art.arcane.auramchronos.Searches;
+import art.arcane.auramchronos.Roster;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.Mob;
@@ -42,7 +42,6 @@ public final class GuardVillagers {
     /** The mod only ever picks guards and iron golems from this list. Without one nearby there is nothing to go through. */
     public static List<Mob> defenders(Level level, AABB area, Supplier<List<Mob>> original) {
         if (!PATCH.on() || GUARD == null) return original.get();
-        boolean nobody = Searches.nobody(level, GUARD, area) && Searches.nobody(level, EntityType.IRON_GOLEM, area);
-        return nobody ? List.of() : original.get();
+        return Roster.nobody(level, area, GUARD, EntityType.IRON_GOLEM) ? List.of() : original.get();
     }
 }

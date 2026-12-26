@@ -15,16 +15,17 @@ final class Rare {
     /** The original answer, or null without asking when nobody within range has it. */
     static <Found extends LivingEntity> Found find(Patch patch, Mob mob, double range, Object mark, Predicate<LivingEntity> has, Supplier<Found> original) {
         if (!patch.on() || !(mob.level() instanceof ServerLevel world) || !world.getServer().isSameThread()) return original.get();
-        if (!patch.checking()) return Bearers.of(world, mark, has).nobody(mob, range) ? null : original.get();
-        long start = System.nanoTime();
+        int now = world.getServer().getTickCount();
         var bearers = Bearers.of(world, mark, has);
-        boolean nobody = bearers.nobody(mob, range);
+        if (!patch.checking()) return bearers.nobody(now, world.getAllEntities(), mob, range) ? null : original.get();
+        long start = System.nanoTime();
+        boolean nobody = bearers.nobody(now, world.getAllEntities(), mob, range);
         long middle = System.nanoTime();
         var found = original.get();
         patch.compare(middle - start, nobody ? System.nanoTime() - middle : 0);
         if (nobody && found != null) {
-            bearers.list(world);
-            if (bearers.nobody(mob, range)) patch.wrong(() -> mob + " would have found " + found);
+            bearers.list(world.getAllEntities());
+            if (bearers.nobody(now, world.getAllEntities(), mob, range)) patch.wrong(() -> mob + " would have found " + found);
         }
         return found;
     }
