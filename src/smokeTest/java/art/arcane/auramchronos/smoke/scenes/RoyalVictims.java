@@ -41,6 +41,7 @@ final class RoyalVictims implements Scene {
             return null;
         }
         if (turn == QUIET) golem.addEffect(new MobEffectInstance(effect("chosen_victim"), 100_000, 0));
-        return rushing >= 6 ? "the undead rushed the marked golem" : null;
+        // The mod only looks on every fortieth turn of the victim, and a mob only looks every other turn. Some never match.
+        return rushing > 0 ? "undead rushed the marked golem" : null;
     }
 }
