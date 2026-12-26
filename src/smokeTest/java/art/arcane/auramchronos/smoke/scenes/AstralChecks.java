@@ -17,6 +17,7 @@ import net.minecraftforge.registries.ForgeRegistries;
 /** A cow beside a fiery cactus burns and the others do not. A husk after a player with the helmet withers. */
 final class AstralChecks implements Scene {
     private Mob beside, diagonal, husk;
+    private int turns;
 
     @Override public String mod() { return "astral_dimension"; }
 
@@ -44,18 +45,21 @@ final class AstralChecks implements Scene {
             if (!beside.isOnFire() || diagonal.isOnFire()) throw new AssertionError("beside " + beside.isOnFire() + ", diagonal " + diagonal.isOnFire());
             world.setBlock(beside.blockPosition().west(), Blocks.AIR.defaultBlockState(), 2 | 16);
             husk.setTarget(player);
-            player.addEffect(new MobEffectInstance(ForgeRegistries.MOB_EFFECTS.getValue(id("lifesteal")), 400, 0));
+            player.addEffect(new MobEffectInstance(ForgeRegistries.MOB_EFFECTS.getValue(id("lifesteal")), 100_000, 0));
         }
         if (turn == 60) {
             if (husk.hasEffect(MobEffects.WITHER) || husk.hasEffect(MobEffects.WEAKNESS)) throw new AssertionError("The husk suffers without the helmet");
             player.setItemSlot(EquipmentSlot.HEAD, new ItemStack(BuiltInRegistries.ITEM.get(id("supreme_helmet"))));
             husk.setTarget(player);
+            turns = husk.tickCount;
         }
-        if (turn < 80) return null;
+        // The pack leaves out most turns of a mob when the server is far behind.
+        if (turn < 80 || husk.tickCount < turns + 10 && turn < PATIENCE - 1) return null;
+        System.out.println("Chronos scenes: the husk had " + (husk.tickCount - turns) + " turns of " + (turn - 60));
         boolean weak = husk.hasEffect(MobEffects.WEAKNESS);
         var target = husk.getTarget();
         player.setItemSlot(EquipmentSlot.HEAD, ItemStack.EMPTY);
-        if (!weak) throw new AssertionError("The helmet did nothing to a husk after " + target);
+        if (!weak) throw new AssertionError("The helmet did nothing to a husk after " + target + " in " + (husk.tickCount - turns) + " turns");
         return "only the cow beside the cactus burned, and the helmet worked";
     }
 }
