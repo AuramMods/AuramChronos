@@ -25,7 +25,7 @@ public final class Patch {
     private boolean wrong;
     private long calls;
     private final Costs quick = new Costs(), original = new Costs();
-    private long differences;
+    private long differences, sharedNanos, sharings;
 
     private static java.util.function.Predicate<String> switches = name -> false;
 
@@ -66,6 +66,12 @@ public final class Patch {
         original.add(native_);
     }
 
+    /** Time for something several calls make use of. It is reported by itself, or it would hide in one call out of many. */
+    public void shared(long nanos) {
+        sharedNanos += nanos;
+        sharings++;
+    }
+
     /** The patch gave another answer than the original. It is off for the rest of the session. */
     public void wrong(Supplier<String> what) {
         if (++differences <= 3) LogUtils.getLogger().error("Chronos patch {} disagreed with the original and is off: {}", name, what.get());
@@ -104,13 +110,14 @@ public final class Patch {
     public static Map<String, Object> report() {
         var result = new LinkedHashMap<String, Object>();
         for (var patch : all()) if (patch.calls > 0 || patch.differences > 0) result.put(patch.name, Map.of("calls", patch.calls, "checked", patch.quick.samples,
-                "patchedNanos", patch.quick.mean(), "originalNanos", patch.original.mean(), "differences", patch.differences, "on", patch.on));
+                "patchedNanos", patch.quick.mean(), "originalNanos", patch.original.mean(), "sharedNanos", patch.sharedNanos, "sharings", patch.sharings,
+                "differences", patch.differences, "on", patch.on));
         return result;
     }
 
     public static void clear() {
         for (var patch : all()) {
-            patch.calls = 0;
+            patch.calls = patch.sharedNanos = patch.sharings = 0;
             java.util.Arrays.fill(patch.quick.counts, 0);
             java.util.Arrays.fill(patch.original.counts, 0);
             patch.quick.samples = patch.original.samples = 0;

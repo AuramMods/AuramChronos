@@ -1,5 +1,6 @@
 package art.arcane.auramchronos.mods;
 
+import art.arcane.auramchronos.Patch;
 import net.minecraft.world.entity.Entity;
 import org.junit.Test;
 
@@ -20,22 +21,29 @@ public class BearersTest {
         return certain;
     }
 
-    @Test public void listsOnceATurnAndOnlyAfterABusyOne() {
-        var bearers = new Bearers(living -> true);
-        assertEquals("nobody knows yet whether a list is worth it", 0, certain(bearers, 10, 50));
-        assertEquals(0, lists);
-        assertEquals(50, certain(bearers, 11, 50));
+    private static Bearers bearers() { return new Bearers(Patch.named("test-bearers"), living -> true); }
+
+    @Test public void listsOnceATurnWhenEnoughAsk() {
+        var bearers = bearers();
+        assertEquals("the first few look for themselves", 50 - Bearers.ENOUGH, certain(bearers, 10, 50));
         assertEquals(1, lists);
+        assertEquals("after a busy turn the list is worth making at once", 50, certain(bearers, 11, 50));
+        assertEquals(2, lists);
         assertEquals(1, certain(bearers, 12, 1));
-        assertEquals(2, lists);
-        assertEquals("one asker last turn does not pay for a list", 0, certain(bearers, 13, 50));
-        assertEquals(2, lists);
+        assertEquals(3, lists);
+        assertEquals(0, certain(bearers, 13, 3));
+        assertEquals(3, lists);
     }
 
-    @Test public void aBusyTurnLongAgoDoesNotCount() {
-        var bearers = new Bearers(living -> true);
-        certain(bearers, 10, 50);
-        assertEquals(0, certain(bearers, 12, 50));
+    @Test public void aBurstEveryTenthTurnGetsAList() {
+        var bearers = bearers();
+        for (int burst = 1; burst <= 3; burst++) assertEquals(100 - Bearers.ENOUGH, certain(bearers, burst * 10, 100));
+        assertEquals(3, lists);
+    }
+
+    @Test public void aFewAskersNeverPayForOne() {
+        var bearers = bearers();
+        for (int turn = 0; turn < 100; turn++) assertEquals(0, certain(bearers, turn, Bearers.ENOUGH));
         assertEquals(0, lists);
     }
 }

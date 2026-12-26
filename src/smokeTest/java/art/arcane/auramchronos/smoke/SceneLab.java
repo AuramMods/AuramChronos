@@ -175,11 +175,15 @@ public final class SceneLab {
         return true;
     }
 
-    private void finish() throws IOException {
+    private void save() throws IOException {
         report.put("zoo", Map.of("kinds", kinds.size(), "lived", lived, "unmade", unmade));
         report.put("patches", Patch.report());
         report.put("faults", faults);
         Files.writeString(Path.of("scenes.json"), new GsonBuilder().setPrettyPrinting().create().toJson(report));
+    }
+
+    private void finish() throws IOException {
+        save();
         Files.writeString(Path.of("chronos-pass.txt"), "Scenes: " + stages.size() + ", kinds of mob: " + lived + "\n");
         active = null;
         server.halt(false);
@@ -192,6 +196,8 @@ public final class SceneLab {
             record(on ? "on" : "off");
             if (on) {
                 turn = 0;
+                // Whatever the zoo brings, this much is known.
+                save();
                 return;
             }
             on = true;

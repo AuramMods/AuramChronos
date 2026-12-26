@@ -16,7 +16,7 @@ final class Rare {
     static <Found extends LivingEntity> Found find(Patch patch, Mob mob, double range, Object mark, Predicate<LivingEntity> has, Supplier<Found> original) {
         if (!patch.on() || !(mob.level() instanceof ServerLevel world) || !world.getServer().isSameThread()) return original.get();
         int now = world.getServer().getTickCount();
-        var bearers = Bearers.of(world, mark, has);
+        var bearers = Bearers.of(patch, world, mark, has);
         if (!patch.checking()) return bearers.nobody(now, world.getAllEntities(), mob, range) ? null : original.get();
         long start = System.nanoTime();
         boolean nobody = bearers.nobody(now, world.getAllEntities(), mob, range);
