@@ -47,12 +47,19 @@ final class Sure {
             if (!pointless.getAsBoolean()) original.run();
             return;
         }
+        boolean first = turns = !turns;
+        long lead = first ? 0 : timed(original);
         long start = System.nanoTime();
         boolean skip = pointless.getAsBoolean();
-        long middle = System.nanoTime();
+        long quick = System.nanoTime() - start;
         if (skip && gate.getAsBoolean()) patch.wrong(() -> "skipped something that would have happened");
-        long checked = System.nanoTime();
-        original.run();
-        patch.compare(middle - start, skip ? System.nanoTime() - checked : 0);
+        if (first) lead = timed(original);
+        patch.compare(quick, skip ? lead : 0);
+    }
+
+    private static long timed(Runnable work) {
+        long start = System.nanoTime();
+        work.run();
+        return System.nanoTime() - start;
     }
 }
