@@ -53,13 +53,13 @@ final class AstralChecks implements Scene {
             husk.setTarget(player);
             turns = husk.tickCount;
         }
-        // The pack leaves out most turns of a mob when the server is far behind.
-        if (turn < 80 || husk.tickCount < turns + 10 && turn < PATIENCE - 1) return null;
-        System.out.println("Chronos scenes: the husk had " + (husk.tickCount - turns) + " turns of " + (turn - 60));
+        if (turn < 80) return null;
         boolean weak = husk.hasEffect(MobEffects.WEAKNESS);
         var target = husk.getTarget();
+        // This failed twice on a Mac that was swamped, with Chronos off.
+        var state = " in " + (husk.tickCount - turns) + " turns, player with " + player.getItemBySlot(EquipmentSlot.HEAD) + " and " + player.getActiveEffects() + ", husk with " + husk.getActiveEffects();
         player.setItemSlot(EquipmentSlot.HEAD, ItemStack.EMPTY);
-        if (!weak) throw new AssertionError("The helmet did nothing to a husk after " + target + " in " + (husk.tickCount - turns) + " turns");
+        if (!weak) throw new AssertionError("The helmet did nothing to a husk after " + target + state);
         return "only the cow beside the cactus burned, and the helmet worked";
     }
 }
