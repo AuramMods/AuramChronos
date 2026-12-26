@@ -7,6 +7,7 @@ import net.minecraft.world.level.pathfinder.Path;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.List;
+import java.util.function.IntSupplier;
 
 /**
  * A path a worker is still searching for. Until the answer lands it continues the mob's current route, or holds it
@@ -17,15 +18,19 @@ public final class DeferredPath extends Path {
 
     private final List<Node> nodes;
     private final Placement placement;
+    /** Counts the mob's ticks. */
+    private final IntSupplier clock;
     private BlockPos target;
     private boolean pending = true, reached;
     private float distance;
+    private int tick, refused;
 
-    DeferredPath(List<Node> nodes, BlockPos target, Placement placement) {
+    DeferredPath(List<Node> nodes, BlockPos target, Placement placement, IntSupplier clock) {
         super(nodes, target, false);
         this.nodes = nodes;
         this.target = target;
         this.placement = placement;
+        this.clock = clock;
     }
 
     public boolean pending() { return pending; }
@@ -57,9 +62,19 @@ public final class DeferredPath extends Path {
         return best;
     }
 
-    @Override public boolean isDone() { return !pending && super.isDone(); }
-    // The last placeholder is somewhere the mob can stand, so it waits there.
-    @Override public void advance() { if (!pending || getNextNodeIndex() + 1 < getNodeCount()) super.advance(); }
+    // The last placeholder is somewhere the mob can stand, so it waits there. The answer only lands between ticks, though.
+    // A Naga skips every step near it in a loop, and would wait forever. Asked twice in a tick, the path is done until the next.
+    private boolean holds(int next) {
+        if (!pending || next < getNodeCount()) return false;
+        int now = clock.getAsInt();
+        refused = tick == now ? refused + 1 : 1;
+        tick = now;
+        return true;
+    }
+
+    @Override public boolean isDone() { return pending ? refused > 1 && tick == clock.getAsInt() : super.isDone(); }
+    @Override public void advance() { if (!holds(getNextNodeIndex() + 1)) super.advance(); }
+    @Override public void setNextNodeIndex(int next) { super.setNextNodeIndex(holds(next) ? getNodeCount() - 1 : next); }
     // Nothing is known against the target yet. A caller that needs certainty asks pending() first.
     @Override public boolean canReach() { return pending || reached; }
     @Override public BlockPos getTarget() { return target; }
