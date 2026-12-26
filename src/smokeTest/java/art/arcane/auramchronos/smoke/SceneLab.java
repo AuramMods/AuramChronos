@@ -5,6 +5,7 @@ import art.arcane.auramchronos.smoke.scenes.Scene;
 import art.arcane.auramchronos.smoke.scenes.Scenes;
 import com.google.gson.GsonBuilder;
 import net.minecraft.core.BlockPos;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
@@ -12,6 +13,7 @@ import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.GameRules;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.eventbus.api.EventPriority;
@@ -23,6 +25,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -53,7 +56,7 @@ public final class SceneLab {
     private List<Stage> stages = List.of();
     private boolean on, built;
     private int turn, round;
-    private BlockPos zoo;
+    private BlockPos zoo, yard;
     /** One player over each scene. The first one also goes along to the zoo. */
     private final List<LoadHand> watchers = new ArrayList<>();
     private final List<EntityType<?>> kinds = new ArrayList<>();
@@ -114,19 +117,30 @@ public final class SceneLab {
         faults.add((on ? "on: " : "off: ") + stage.scene.getClass().getSimpleName() + ": " + problem);
     }
 
+    /** Whether every player is at its scene. The pack takes new players away again to where they begin. */
+    private boolean attend() {
+        boolean all = true;
+        for (int place = 0; place < stages.size(); place++) if (!watchers.get(place).stands(world, stages.get(place).middle)) {
+            if (turn % 100 == 0) System.out.println("Chronos scenes: waiting for watcher" + place);
+            watchers.get(place).visit(world, stages.get(place).middle);
+            all = false;
+        }
+        return all;
+    }
+
     /** Whether every scene has come to its end. */
     private boolean play() {
         if (!built) {
             boolean joined = true;
             for (int place = 0; place < watchers.size(); place++) joined &= watchers.get(place).join(server, "watcher" + place);
             if (!joined || turn++ < 0) return false;
-            if (turn == 1) for (int place = 0; place < stages.size(); place++) watchers.get(place).visit(world, stages.get(place).middle);
-            if (turn < SETTLE || !stages.stream().allMatch(stage -> ready(stage.middle))) return false;
+            if (!attend() || turn < SETTLE || !stages.stream().allMatch(stage -> ready(stage.middle))) return false;
             for (var stage : stages) try { stage.scene.build(world, stage.middle); } catch (Throwable problem) { fail(stage, problem); }
             built = true;
             turn = 0;
             return false;
         }
+        if (!attend()) return false;
         for (var stage : stages) if (stage.end == null) try {
             if ((stage.end = stage.scene.watch(world, stage.middle, turn)) == null && turn >= Scene.PATIENCE) throw new AssertionError("Nothing came of it");
         } catch (Throwable problem) { fail(stage, problem); }
@@ -146,6 +160,45 @@ public final class SceneLab {
 
     private void clear(BlockPos middle, int reach) {
         for (var leftover : world.getEntitiesOfClass(Entity.class, new AABB(middle).inflate(reach))) if (!(leftover instanceof net.minecraft.world.entity.player.Player)) leftover.discard();
+    }
+
+    private static final int ROW = 12, GAP = 3, TRIAL = 160;
+    private List<BlockState> machines;
+
+    /** Every kind of machine for a while, powered and fed with ordinary things. False when there are none left. */
+    private boolean workshop() {
+        if (machines == null) {
+            machines = Boolean.getBoolean("lab.machines") ? Census.tickers(world, new BlockPos(8, FLOOR, 2056)) : List.of();
+            turn = round = 0;
+        }
+        int first = round * ROW * ROW;
+        if (turn == 0) {
+            if (first >= machines.size()) return false;
+            if (yard == null || yard.getX() != round / 2 * 128 + 8) {
+                force(yard = new BlockPos(round / 2 * 128 + 8, FLOOR, 2056));
+                watchers.get(0).visit(world, yard);
+            }
+            if (!ready(yard)) return true;
+            System.out.println("Chronos workshop: " + first + " of " + machines.size());
+        }
+        for (int place = 0; place < ROW * ROW && first + place < machines.size(); place++) {
+            var pos = yard.offset((place % ROW - ROW / 2) * GAP, 0, (place / ROW - ROW / 2) * GAP);
+            try {
+                if (turn == 0) Census.place(world, pos, machines.get(first + place));
+                else if (turn == TRIAL - 1) Census.clear(world, pos);
+                else if (turn % 20 == 10) Census.feed(world, pos, round + turn / 20);
+            } catch (Throwable problem) {
+                if (turn == 0) unmade.add(machines.get(first + place).getBlock() + ": " + problem);
+            }
+        }
+        // The first turns set things up and compile code.
+        Census.counting = turn > 40 && turn < TRIAL - 1;
+        turn = (turn + 1) % TRIAL;
+        if (turn == 0) {
+            round++;
+            clear(yard, 40);
+        }
+        return true;
     }
 
     /** A crowd of kinds that have nothing to do with each other, fenced in together. False when there are none left. */
@@ -171,13 +224,62 @@ public final class SceneLab {
             }
             round++;
         }
+        Census.counting = turn > 20;
         turn = (turn + 1) % LIFE;
         return true;
     }
 
+    private static final int HERD = 36, SPELL = 160;
+    private static final List<String> FOCUS = Arrays.stream(System.getProperty("lab.focus", "").split(",")).filter(name -> !name.isBlank()).toList();
+    private final Map<String, Object> focus = new LinkedHashMap<>();
+    private BlockPos stall;
+    private long opened;
+
+    /** A herd of one kind after another, block or mob, for a profiler to look at. False when there are none left. */
+    private boolean study() {
+        if (stall == null) turn = round = 0;
+        if (round >= FOCUS.size()) return false;
+        var name = new ResourceLocation(FOCUS.get(round));
+        boolean machine = ForgeRegistries.BLOCKS.containsKey(name);
+        if (turn == 0) {
+            if (stall == null || stall.getX() != round / 8 * 128 + 8) {
+                force(stall = new BlockPos(round / 8 * 128 + 8, FLOOR, 3080));
+                watchers.get(0).visit(world, stall);
+            }
+            if (!ready(stall)) return true;
+        }
+        for (int place = 0; place < HERD; place++) {
+            var pos = stall.offset((place % 6 - 3) * 4, 0, (place / 6 - 3) * 4);
+            try {
+                if (machine) {
+                    if (turn == 0) Census.place(world, pos, ForgeRegistries.BLOCKS.getValue(name).defaultBlockState());
+                    else if (turn == SPELL - 1) Census.clear(world, pos);
+                    else if (turn % 20 == 10) Census.feed(world, pos, turn / 20);
+                } else if (turn == 0 && ForgeRegistries.ENTITY_TYPES.getValue(name).create(world) instanceof Mob mob) {
+                    mob.moveTo(pos.getX() + .5, FLOOR, pos.getZ() + .5, 0, 0);
+                    mob.setPersistenceRequired();
+                    world.addFreshEntity(mob);
+                }
+            } catch (Throwable problem) {
+                if (turn == 0) unmade.add(name + ": " + problem);
+            }
+        }
+        if (turn == 40) opened = System.currentTimeMillis();
+        if (turn == SPELL - 2) focus.put(FOCUS.get(round), List.of(opened, System.currentTimeMillis()));
+        turn = (turn + 1) % SPELL;
+        if (turn == 0) {
+            round++;
+            clear(stall, 40);
+        }
+        return true;
+    }
+
     private void save() throws IOException {
+        report.put("focus", focus);
         report.put("zoo", Map.of("kinds", kinds.size(), "lived", lived, "unmade", unmade));
         report.put("patches", Patch.report());
+        report.put("mobCosts", Census.mobs());
+        report.put("machineCosts", Census.machines());
         report.put("faults", faults);
         Files.writeString(Path.of("scenes.json"), new GsonBuilder().setPrettyPrinting().create().toJson(report));
     }
@@ -204,7 +306,9 @@ public final class SceneLab {
             command("chronos on");
             Patch.clear();
             raise(1);
-        } else if (zoo()) return;
+        } else if (machines == null && zoo()) return;
+        else if (stall == null && workshop()) return;
+        else if (study()) return;
         else finish();
     }
 

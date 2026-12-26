@@ -17,13 +17,20 @@ public final class Scenes {
     private record Entry(String mod, Supplier<Supplier<Scene>> scene) {}
     private static final List<Entry> ALL = List.of(
             new Entry("minecraft", () -> DatapackSelectors::new),
+            new Entry("minecraft", () -> FullGrids::new),
+            new Entry("minecraft", () -> PlacesAround::new),
+            new Entry("bewitchment", () -> WardedHusk::new),
             new Entry("royalvariations", () -> RoyalVictims::new),
             new Entry("royalvariations", () -> RoyalGaze::new),
             new Entry("guardvillagers", () -> VillageHelp::new),
             new Entry("guardvillagers", () -> VillageDefence::new),
             new Entry("amendments", () -> CauldronReaction::new),
-            new Entry("dreamtinker", () -> GoldenFace::new),
-            new Entry("twilightforest", () -> NagaCharge::new));
+            new Entry("twilightforest", () -> NagaCharge::new),
+            new Entry("twilightforest", () -> RedcapTnt::new),
+            new Entry("occultism", () -> SpiritWork::new),
+            new Entry("ars_nouveau", () -> ArsHelpers::new),
+            new Entry("terramity", () -> BossPedestal::new),
+            new Entry("astral_dimension", () -> AstralChecks::new));
 
     private Scenes() {}
 

@@ -160,6 +160,7 @@
     "minecraft.ChronosPackets",
     "minecraft.ChronosDigging",
     "minecraft.ChronosRecipes",
+    "minecraft.ChronosNearbyPlaces",
     "minecraft.ChronosNavigator",
     "minecraft.ChronosFinder",
     "minecraft.ChronosBreacher",

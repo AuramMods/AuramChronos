@@ -6,15 +6,10 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.Container;
 import net.minecraft.world.SimpleContainer;
-import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.crafting.BlastingRecipe;
 import net.minecraft.world.item.crafting.Recipe;
 import net.minecraft.world.item.crafting.RecipeType;
-import net.minecraft.world.item.crafting.SmeltingRecipe;
-import net.minecraft.world.item.crafting.SmokingRecipe;
 import net.minecraft.world.level.Level;
-import net.minecraft.world.level.block.entity.AbstractFurnaceBlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraftforge.fluids.FluidStack;
 
@@ -26,7 +21,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Optional;
 import java.util.TreeMap;
 
 /**
@@ -79,45 +73,9 @@ public final class Lookups {
     static Map<String, Integer> refusals() { return kept; }
     static void forget() { failures.clear(); }
 
-    /** What each plain item cooks into, for one set of recipes. Every furnace shares it. */
-    private static final class Menu {
-        final Map<ResourceLocation, Recipe<Container>> recipes;
-        final boolean plain;
-        final Map<Item, Optional<Map.Entry<ResourceLocation, Recipe<Container>>>> dishes = new HashMap<>();
-
-        Menu(Map<ResourceLocation, Recipe<Container>> recipes) {
-            this.recipes = recipes;
-            plain = recipes.values().stream().allMatch(recipe -> COOKING.get(recipe.getClass()));
-        }
-    }
-
-    // A recipe with a rule of its own may depend on more than the item.
-    private static final ClassValue<Boolean> COOKING = new ClassValue<>() {
-        @Override protected Boolean computeValue(Class<?> type) { return type == SmeltingRecipe.class || type == BlastingRecipe.class || type == SmokingRecipe.class; }
-    };
-    private static final Map<RecipeType<?>, Menu> MENUS = new HashMap<>();
-
-    // Null when this furnace has to look for itself.
-    private static Optional<Map.Entry<ResourceLocation, Recipe<Container>>> dish(Map<ResourceLocation, Recipe<Container>> recipes, RecipeType<?> type, Container input, Level level) {
-        var stack = input.getItem(0);
-        if (stack.isEmpty() || stack.getTag() != null) return null;
-        var menu = MENUS.get(type);
-        if (menu == null || menu.recipes != recipes) MENUS.put(type, menu = new Menu(recipes));
-        if (!menu.plain) return null;
-        var known = menu.dishes.get(stack.getItem());
-        if (known != null) return known;
-        Optional<Map.Entry<ResourceLocation, Recipe<Container>>> found = Optional.empty();
-        for (var entry : recipes.entrySet()) if (entry.getValue().matches(input, level)) {
-            found = Optional.of(Map.entry(entry.getKey(), entry.getValue()));
-            break;
-        }
-        menu.dishes.put(stack.getItem(), found);
-        return found;
-    }
-
     /** Runs one machine's turn, and lets it end early at a search that is still out. */
     public static void turn(BlockEntity machine, Runnable tick) {
-        if (!CONVERTED.get(machine.getClass()) && !(machine instanceof AbstractFurnaceBlockEntity) || !(machine.getLevel() instanceof ServerLevel)) {
+        if (!CONVERTED.get(machine.getClass()) || !(machine.getLevel() instanceof ServerLevel)) {
             tick.run();
             return;
         }
@@ -143,10 +101,6 @@ public final class Lookups {
         var runtime = Chronos.owner(world.getServer());
         if (runtime == null || runtime.workers() == 0 || !MachineEngine.allows(world.getServer(), FAMILY)) return original.get();
         var recipes = (Map<ResourceLocation, Recipe<Container>>) catalog;
-        if (machine instanceof AbstractFurnaceBlockEntity) {
-            var dish = dish(recipes, type, input, level);
-            return dish == null ? original.get() : wrap.apply(dish.orElse(null));
-        }
         // The game tries the recipe that matched last time before it searches. So does this.
         var previous = last == null ? null : recipes.get(last);
         if (previous != null && previous.matches(input, level)) return wrap.apply(Map.entry(last, previous));

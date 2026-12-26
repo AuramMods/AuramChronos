@@ -192,6 +192,7 @@ public final class Chronos {
 
     @SubscribeEvent public static void reload(TagsUpdatedEvent event) {
         if (MachineEngine.INSTALLED && event.getUpdateCause() == TagsUpdatedEvent.UpdateCause.SERVER_DATA_LOAD) {
+            Shelf.forget();
             var server = net.minecraftforge.server.ServerLifecycleHooks.getCurrentServer();
             if (server != null) MachineEngine.reload(server);
         }

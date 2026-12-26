@@ -82,7 +82,7 @@
     "ChronosBusKernel",
     "ChronosBusChoice",
     "ChronosLookupKernel", "ChronosPipeCost", "ChronosPipeKernel", "ChronosFreightKernel", "ChronosSpawnCost", "ChronosSpawnKernel", "ChronosRecipeScan", "ChronosRouteAsk", "ChronosPlaceCost", "ChronosPlaceKernel", "ChronosRoadNote",
- "ChronosRefusedDig"
+ "ChronosRefusedDig", "ChronosCensusProbe", "ChronosCensusMachine"
   ],
   "client": [
     "HiddenWindowMixin",

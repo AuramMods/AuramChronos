@@ -14,19 +14,24 @@ import net.minecraft.world.entity.animal.Cow;
 final class NagaCharge implements Scene {
     private Mob naga;
     private Cow cow;
+    private double walked;
 
     @Override public String mod() { return "twilightforest"; }
 
     @SuppressWarnings("unchecked") @Override public void build(ServerLevel world, BlockPos middle) {
-        Scenes.pen(world, middle, 18);
-        cow = Scenes.put(world, EntityType.COW, middle.offset(6, 0, 0));
+        // It circles its prey at up to 16 blocks before it charges.
+        Scenes.pen(world, middle, 19);
+        cow = Scenes.put(world, EntityType.COW, middle);
         cow.setNoAi(true);
         cow.addEffect(new MobEffectInstance(MobEffects.DAMAGE_RESISTANCE, 100_000, 4));
-        naga = Scenes.put(world, (EntityType<Mob>) BuiltInRegistries.ENTITY_TYPE.get(new ResourceLocation("twilightforest", "naga")), middle.offset(-6, 0, 0));
+        naga = Scenes.put(world, (EntityType<Mob>) BuiltInRegistries.ENTITY_TYPE.get(new ResourceLocation("twilightforest", "naga")), middle.offset(-9, 0, 0));
     }
 
     @Override public String watch(ServerLevel world, BlockPos middle, int turn) {
         naga.setTarget(cow);
+        walked += Math.sqrt(naga.distanceToSqr(naga.xo, naga.getY(), naga.zo));
+        if (turn == PATIENCE - 1) throw new AssertionError("The naga walked " + Math.round(walked) + " blocks, is " + Math.round(naga.distanceTo(cow)) + " away, after " + naga.getTarget()
+                + ", ticked " + naga.tickCount + ", path " + naga.getNavigation().getPath() + ", home " + naga.getRestrictCenter());
         return cow.getLastHurtByMob() == naga ? "the naga rammed the cow" : null;
     }
 }
