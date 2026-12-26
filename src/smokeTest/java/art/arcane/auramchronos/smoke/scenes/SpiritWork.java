@@ -47,12 +47,15 @@ final class SpiritWork implements Scene {
         var job = new ManageMachineJob(worker);
         var furnace = middle.offset(0, 0, -6);
         world.setBlock(furnace, Blocks.FURNACE.defaultBlockState(), 2);
-        var controller = new GlobalBlockPos(middle.offset(200, 0, 0), world);
+        // A job forgets a storage that is not there.
+        var store = middle.offset(10, 0, 9);
+        world.setBlock(store, BuiltInRegistries.BLOCK.get(new ResourceLocation("occultism", "storage_controller")).defaultBlockState(), 2 | 16);
+        var controller = new GlobalBlockPos(store, world);
         job.setStorageControllerPosition(controller);
         job.setManagedMachine(MachineReference.from(world.getBlockEntity(furnace), world.getBlockEntity(furnace)));
         var search = ManageMachineGoal.class.getDeclaredMethod("findClosestStorageProxy");
         search.setAccessible(true);
-        if (search.invoke(new ManageMachineGoal(worker, job)) != null) throw new AssertionError("Found a way to storage before there was one");
+        if (search.invoke(new ManageMachineGoal(worker, job)) != world.getBlockEntity(store)) throw new AssertionError("The spirit did not find the storage itself");
         var link = StableWormholeBlockEntity.class.getDeclaredField("linkedStorageControllerPosition");
         link.setAccessible(true);
         // Two that lead there, one that leads elsewhere and is nearer.

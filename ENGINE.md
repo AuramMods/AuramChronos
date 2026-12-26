@@ -46,6 +46,14 @@ These run on the server thread and only cut work out. Each has a name in
 | `guardvillagers` | Every villager, three times a turn. Every mob that targets or hurts a villager. | Went through everyone in sight, then asked about the villager's trade. Went through every mob around. | Asks about the trade first, and whether a guard or golem is near |
 | `amendments` | Every item lying in a cauldron, every turn | Tried every crafting recipe with every container the liquid fits | Remembers contents that made nothing, for up to five seconds |
 | `dreamtinker` | Every mob that picks a target | Went through the gear of everyone in follow range for one trait | Lists once a turn who wears it |
+| `occultism` | Spirits with a machine to run, and lumberjacks | Read the whole work area block by block, up to a million blocks | Goes to the blocks that hold something, or to the logs |
+| `astral_dimension` | Everything alive, every turn, and every player | Read the blocks beside it for a cactus, and looked for the nearest player to check for one helmet | Asks whether the ground holds such a cactus, and whether anyone wears the helmet |
+| `ars_nouveau` | Starbuncles, whirlisprigs and machines that take source | Read every block around them | Goes to the berries, plants and jars |
+| `terramity` | A dying pair of bosses, fairy jars and two trinkets | Read two million blocks for a pedestal. Sorted everything around, then used only the players or the living | Reads as far as the furthest pedestal, and asks only for those |
+| `twilightforest` | Every idle redcap | Read 4,913 blocks for TNT | Asks whether the ground holds any |
+
+A chunk section knows which kinds of block it has. `Ground` skips the sections
+without the wanted one, so an area with none costs a few lookups.
 
 A search that might find somebody still runs as the mod wrote it. The lists are
 made at most once a turn, so someone who gets an effect or puts on gear is
