@@ -23,7 +23,6 @@ before using it. `route.native`, `recipe.native` and `late.*` in
 | Mekanism item transporters (`item-transport`) | `TransporterPathfinder`. Every way from one entrance to every inventory, nearest first, found once and kept until the network changes. | Asking inventories for room, nearest first, and moving the items | Mekanism's other pipes, which do not search |
 | Recipe lookup (`recipe-lookup`) | `RecipeManager.getRecipeFor`, and Recipe Essentials' replacement for it, for NuclearCraft processors and Ender IO machines | Everything after the recipe is known | Machines whose ticker was not read, recipe types with fewer than 12 recipes |
 | Road planning (RoadArchitect) | `PipelineRunner`, `StructureLocator`, `PathFinderManager`. The mod already searched on its own threads and read from the disk thread, but the server waited for both. It no longer does. | Which structures count, storing the roads, the first round in a new world | Runs on RoadArchitect's own threads, not on Chronos workers |
-| Furnaces | Not on workers. All furnaces share one answer per plain item, so each item is searched for once. | The first search for an item | Items with tags, recipe types to which a mod added its own class |
 | Natural spawning (`spawn-places`) | Finds starts where something could stand | The mob, each chance roll, light, collision and every spawn rule | Counting what already lives there |
 
 The server thread never takes a lock that workers hold. A worker can lose its
@@ -42,10 +41,20 @@ These run on the server thread and only cut work out. Each has a name in
 | Name | What asked | What it did | What happens now |
 | --- | --- | --- | --- |
 | `selectors` | Commands and datapacks with `@e[tag=…]` or `@e[scores=…]`, 34 of them every turn from the gun datapack alone | Tested every entity of every dimension | `Roster` knows who has which tag, and the scoreboard who ever got a score. Only those are tested. |
+| `recipes` | Every search for a crafting or smelting recipe, from any machine, grid or mod | Tried every recipe until one fit, and all of them when none did. Recipe Essentials did it twice. A furnace that holds something it cannot smelt did it every turn. | Tries only the recipes that take one of the items. Recipes with a rule of their own are always tried. |
+| `places` | Everything that looks for a bed, hive, workplace, portal or feeding trough | Read every height of every chunk around, then looked at the distance | Reads the heights within reach |
+| `bewitchment` | Everything that is hit, burned or poisoned, every fall and every helpful effect | Read the 35,937 blocks around for a glyph or a sigil | Asks whether the ground holds a glyph, and goes through the mod's own list of sigils |
 | `royalvariations` | Every undead mob and enderman, every other turn | Asked everyone within 20 blocks about teams and owners, then about one effect | Lists once a turn who has the effect |
 | `guardvillagers` | Every villager, three times a turn. Every mob that targets or hurts a villager. | Went through everyone in sight, then asked about the villager's trade. Went through every mob around. | Asks about the trade first, and whether a guard or golem is near |
 | `amendments` | Every item lying in a cauldron, every turn | Tried every crafting recipe with every container the liquid fits | Remembers contents that made nothing, for up to five seconds |
-| `dreamtinker` | Every mob that picks a target | Went through the gear of everyone in follow range for one trait | Lists once a turn who wears it |
+| `occultism` | Spirits with a machine to run, and lumberjacks | Read the whole work area block by block, up to a million blocks | Goes to the blocks that hold something, or to the logs |
+| `astral_dimension` | Everything alive, every turn, and every player | Read each of the four blocks beside it twice for a cactus, and looked for the nearest player to check for one helmet | Reads each block once, and looks once a turn whether anyone wears the helmet |
+| `ars_nouveau` | Starbuncles, whirlisprigs and machines that take source | Read every block around them | Goes to the berries, plants and jars |
+| `terramity` | A dying pair of bosses, fairy jars and two trinkets | Read two million blocks for a pedestal. Sorted everything around, then used only the players or the living | Reads as far as the furthest pedestal, and asks only for those |
+| `twilightforest` | Every idle redcap | Read 4,913 blocks for TNT | Asks whether the ground holds any |
+
+A chunk section knows which kinds of block it has. `Ground` skips the sections
+without the wanted one, so an area with none costs a few lookups.
 
 A search that might find somebody still runs as the mod wrote it. The lists are
 made at most once a turn, so someone who gets an effect or puts on gear is
@@ -61,7 +70,6 @@ the shares and not the milliseconds.
 | `royalvariations` | 132 µs | 0.1 µs, and 1.4 ms once a turn | 138 | 17 ms |
 | `selectors` | 38 µs | 0.2 µs | 246 | 9 ms |
 | `guardvillagers` | 25 µs | 0.2 µs | 329 | 8 ms |
-| `dreamtinker` | 5 µs | 0.1 µs, and 1.8 ms in three turns of ten | 25 | nothing yet |
 
 Together that is about 9% of a tick. In a separate run of the full pack, 903
 kinds of mob lived among each other. 3.1 million patched calls gave the same
