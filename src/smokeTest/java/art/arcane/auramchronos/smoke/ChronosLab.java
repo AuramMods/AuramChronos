@@ -226,6 +226,10 @@ public final class ChronosLab {
             LoadLab.begin(event.getServer());
             return;
         }
+        if (Boolean.getBoolean("lab.scenes")) {
+            SceneLab.begin(event.getServer());
+            return;
+        }
         if (System.getProperty("lab.verifyEngine") != null || Boolean.getBoolean("lab.engineSwitch")) {
             lifecycle = new EngineLifecycle(event.getServer().overworld());
             return;

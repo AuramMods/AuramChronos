@@ -9,7 +9,7 @@ import java.util.Set;
 
 /** Leaves the replays' own bookkeeping out of a loaded world, where it would be charged to the mods being timed. */
 public final class ProbeChoice implements IMixinConfigPlugin {
-    private static final boolean LOADED = Boolean.getBoolean("lab.load");
+    private static final boolean LOADED = Boolean.getBoolean("lab.load"), SCENES = Boolean.getBoolean("lab.scenes");
     private static final Set<String> WANTED = Set.of(
             "ChronosLoadProbe", "ChronosLaneProbe", "ChronosMachineCost", "ChronosStageCost", "ChronosRouteKernel",
             "ChronosRouteCost", "ChronosDecisionProbe", "ChronosTargetCost", "ChronosCrowdCost", "ChronosSensorCost",
@@ -18,7 +18,7 @@ public final class ProbeChoice implements IMixinConfigPlugin {
             "ChronosSpawnKernel", "ChronosRecipeScan", "ChronosRouteAsk", "ChronosPlaceCost", "ChronosPlaceKernel",
             "ChronosRefusedDig", "ChronosRoadNote", "ChronosAugmentProbe", "ChronosTickerAccess", "ChronosTypeAccess", "ClientHandMixin", "HiddenWindowMixin");
 
-    @Override public boolean shouldApplyMixin(String target, String mixin) { return !LOADED || WANTED.contains(mixin.substring(mixin.lastIndexOf('.') + 1)); }
+    @Override public boolean shouldApplyMixin(String target, String mixin) { return !SCENES && !LOADED || !SCENES && WANTED.contains(mixin.substring(mixin.lastIndexOf('.') + 1)); }
     @Override public void onLoad(String mixinPackage) {}
     @Override public String getRefMapperConfig() { return null; }
     @Override public void acceptTargets(Set<String> mine, Set<String> others) {}

@@ -429,6 +429,7 @@ public final class LoadLab {
         sortedBefore = sorted();
         shopBefore = shop.made;
         current = name;
+        art.arcane.auramchronos.Patch.clear();
         measuring = true;
     }
 
@@ -471,6 +472,7 @@ public final class LoadLab {
         var family = new TreeMap<String, Object>();
         costs.forEach((name, cost) -> family.put(name, Map.of("millisPerTick", cost[0] / 1e6 / ticks.size(), "calls", cost[1])));
         row.put("server", family);
+        if (art.arcane.auramchronos.Patch.EVERY > 0) row.put("patches", art.arcane.auramchronos.Patch.report());
         var shares = new TreeMap<String, Double>();
         lane().forEach((name, spent) -> pass.lane.merge(name.replace("Nanos", ""), (spent - laneBefore.getOrDefault(name, 0L)) / 1e6, Double::sum));
         pass.lane.forEach((name, spent) -> shares.put(name, spent / ticks.size()));

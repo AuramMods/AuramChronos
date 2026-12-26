@@ -155,7 +155,8 @@ public final class MachineEngine extends EventOrder<TickingBlockEntity> {
     }
 
     /** Decisions that belong to players and mobs rather than to a block. They can be switched off by name while diagnosing. */
-    private static final List<String> SERVICES = List.of("play", "route", "sight", Lookups.FAMILY, Freight.FAMILY, Spawning.FAMILY);
+    private static final List<String> SERVICES = List.of("play", "route", "sight", Lookups.FAMILY, Freight.FAMILY, Spawning.FAMILY,
+            Searches.NEAR, Searches.EVERYWHERE, Selectors.FAMILY);
 
     static boolean allows(MinecraftServer server, String service) {
         var session = servers.get(server);
@@ -166,6 +167,7 @@ public final class MachineEngine extends EventOrder<TickingBlockEntity> {
         var session = servers.get(server);
         var families = new java.util.TreeMap<String, Boolean>();
         if (session != null) for (var name : SERVICES) families.put(name, !session.disabled.contains(name));
+        if (session != null) for (var patch : Patch.all()) families.put(patch.name, !session.disabled.contains(patch.name));
         if (session != null) session.catalog.ports().values().forEach(port -> {
             if (port.source() != Machines.Source.TOPOLOGY) {
                 String name = port.family().name();
@@ -184,6 +186,7 @@ public final class MachineEngine extends EventOrder<TickingBlockEntity> {
         if (enabled) session.disabled.remove(name);
         else session.disabled.add(name);
         session.network.handoff();
+        Patch.refresh(server);
         return true;
     }
 
@@ -217,6 +220,7 @@ public final class MachineEngine extends EventOrder<TickingBlockEntity> {
 
     @SubscribeEvent public static void stopped(ServerStoppedEvent event) {
         servers.remove(event.getServer());
+        Patch.stopped(event.getServer());
     }
 
     private record Adapter<Live extends BlockEntity>(BlockEntityTicker<Live> original) implements BlockEntityTicker<Live> {
@@ -334,6 +338,7 @@ public final class MachineEngine extends EventOrder<TickingBlockEntity> {
             engine.world.getServer().getAllLevels().forEach(MachineEngine::settle);
             engine.session().network = new MachineNetwork();
             engine.session().settings = Chronos.engine(engine.world.getServer(), enabled, engine.session().settings);
+            Patch.refresh(engine.world.getServer());
         }
     }
 
