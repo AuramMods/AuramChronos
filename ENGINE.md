@@ -33,20 +33,58 @@ through a lock-free inbox, and `CrewTest` freezes a worker to prove it.
 Player packets that are waiting when a tick ends are handled before the next one.
 Dig acknowledgements go out at once, after the block changes they refer to.
 
+## Searches that no longer happen
+
+Many searches need no worker, because the answer is certain before they start.
+These run on the server thread and only cut work out. Each has a name in
+`/chronosdebug family` and follows `/chronos on`.
+
+| Name | What asked | What it did | What happens now |
+| --- | --- | --- | --- |
+| `selectors` | Commands and datapacks with `@e[tag=…]` or `@e[scores=…]`, 34 of them every turn from the gun datapack alone | Tested every entity of every dimension | `Roster` knows who has which tag, and the scoreboard who ever got a score. Only those are tested. |
+| `royalvariations` | Every undead mob and enderman, every other turn | Asked everyone within 20 blocks about teams and owners, then about one effect | Lists once a turn who has the effect |
+| `guardvillagers` | Every villager, three times a turn. Every mob that targets or hurts a villager. | Went through everyone in sight, then asked about the villager's trade. Went through every mob around. | Asks about the trade first, and whether a guard or golem is near |
+| `amendments` | Every item lying in a cauldron, every turn | Tried every crafting recipe with every container the liquid fits | Remembers contents that made nothing, for up to five seconds |
+| `dreamtinker` | Every mob that picks a target | Went through the gear of everyone in follow range for one trait | Lists once a turn who wears it |
+
+A search that might find somebody still runs as the mod wrote it. The lists are
+made at most once a turn, so someone who gets an effect or puts on gear is
+noticed the turn after.
+
+Measured on December 26, 2026, in the loaded world with one call in eight
+checked against the original. Other programs used about 85% of the Mac, so read
+the shares and not the milliseconds.
+
+| Per tick | Original, one call | Patched, one call | Calls | Saved |
+| --- | --- | --- | --- | --- |
+| `amendments`, one spot in generated terrain | 112 ms | 0.5 ms | 0.25 | 27 ms |
+| `royalvariations` | 132 µs | 0.1 µs, and 1.4 ms once a turn | 138 | 17 ms |
+| `selectors` | 38 µs | 0.2 µs | 246 | 9 ms |
+| `guardvillagers` | 25 µs | 0.2 µs | 329 | 8 ms |
+| `dreamtinker` | 5 µs | 0.1 µs, and 1.8 ms in three turns of ten | 25 | nothing yet |
+
+Together that is about 9% of a tick. In a separate run of the full pack, 903
+kinds of mob lived among each other. 3.1 million patched calls gave the same
+answer as the original. An item in a cauldron cost 286 ms a turn there.
+
+A test world runs the original beside every patched call and compares. A patch
+that disagrees is switched off and named. See the
+[guide](https://github.com/AuramMods/Auram/blob/main/docs/CHRONOS_PORTING.md#patch-a-search-in-another-mod)
+for adding one.
+
 ### What still runs on the server thread
 
 Shares of server thread time in the loaded world with Chronos on, full pack,
 December 24, 2026. Rows overlap where one mod's work happens inside another's.
+Datapack functions were measured again with 1.0.6 on December 26. Royal
+Variations, Amendments and Guard Villagers left this table then.
 
 | Share | Work | Why it is still there |
 | --- | --- | --- |
-| 14% | Datapack functions that run every tick, mostly looking up entities by selector | Commands change the world as they go |
+| 5% | Datapack functions that run every tick. It was 13% before 1.0.6. | Commands change the world as they go |
 | 13% | Movement and collision of mobs and dropped items | Has to see the live world in order |
 | 12% | Melee hits, with damage hooks from Adapt and Bewitchment | Each hook may change the result |
-| 9% | Royal Variations choosing victims, one mob at a time | Its rule asks each mob and team live. Only the list of who is near comes from workers. |
 | 7% | Breaking blocks for four players, with Adapt, Cubism and pneumatic drill hooks | This is the play that Chronos protects |
-| 7% | Amendments trying recipes for items lying in a cauldron | One hot spot in generated terrain |
-| 6% | Guard Villagers looking for someone to heal or repair | Its own search in a villager behavior |
 | 3% | Machines and pipes of every kind together | Energy, transfers and chance rolls |
 
 XNet item channels were ported twice and removed. XNet already skips full

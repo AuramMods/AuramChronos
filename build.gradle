@@ -25,6 +25,33 @@ tasks.named('processSmokeTestResources', ProcessResources) {
     filesMatching('META-INF/mods.toml') { expand mod_version: project.version }
 }
 
+// Each folder under patch/ changes one mod. It gets a mixin config of its own that the game can do without, so a mod
+// update that breaks one patch leaves the rest and the game running. A folder's jars.txt lists what it compiles against.
+def patchRoot = file('src/main/java/art/arcane/auramchronos/patch')
+def patchNames = (patchRoot.listFiles() ?: []).findAll { it.directory }*.name.sort()
+def patchJars = patchNames.collect { new File(patchRoot, "$it/jars.txt") }.findAll { it.file }
+        .collectMany { it.readLines()*.trim().findAll { line -> line && !line.startsWith('#') } }.unique()
+def patchConfigs = tasks.register('patchConfigs') {
+    inputs.files(fileTree(patchRoot) { include '**/*.java' })
+    def target = layout.buildDirectory.dir('generated/patches')
+    outputs.dir(target)
+    doLast {
+        delete target
+        patchNames.each { name ->
+            def found = fileTree(new File(patchRoot, name)) { include '*.java' }.files.sort().collectMany { source ->
+                (source.text =~ /(?s)@Mixin\(.*?\n(?:public |final )*(?:abstract )?(?:class|interface) (\w+)/).collect { it[1] }
+            }
+            def config = [required: false, minVersion: '0.8', mixinextras: [minVersion: '0.5.0'], package: "art.arcane.auramchronos.patch.$name",
+                          plugin: 'art.arcane.auramchronos.PatchChoice', compatibilityLevel: 'JAVA_17', refmap: 'auramchronos.refmap.json',
+                          mixins: found, injectors: [defaultRequire: 0]]
+            def out = new File(target.get().asFile, "mixins.auramchronos.${name}.json")
+            out.parentFile.mkdirs()
+            out.text = groovy.json.JsonOutput.prettyPrint(groovy.json.JsonOutput.toJson(config)) + '\n'
+        }
+    }
+}
+sourceSets.main.resources.srcDir(patchConfigs)
+
 mixin {
     add sourceSets.main, 'auramchronos.refmap.json'
     add sourceSets.smokeTest, 'auramchronos-smoke.refmap.json'
@@ -59,6 +86,7 @@ dependencies {
     compileOnly('auram.pack:Mekanism-1.20.1-10.4.16.80:5d63ceb4d526bf63ec93775c47fd5b62f420a0a8') { transitive = false }
     bundled('auram.pack:thermal_foundation-1.20.1-11.0.6.70:5d63ceb4d526bf63ec93775c47fd5b62f420a0a8') { transitive = false }
     compileOnly(files(provider { configurations.bundled.collect { zipTree(it).matching { include 'META-INF/jarjar/thermal_core-*.jar' }.files }.flatten() }))
+    patchJars.each { name -> compileOnly("auram.pack:$name") { transitive = false } }
     smokeTestCompileOnly('auram.pack:AuramAdapt-3.0.7:4a9b05e974e5f605c9b660c472aa65bc068ac683') { transitive = false }
     testImplementation 'junit:junit:4.13.2'
 }
@@ -78,7 +106,7 @@ tasks.named('jar', Jar) {
     archiveClassifier = 'slim'
     exclude 'auramchronos-smoke.refmap.json'
     manifest.attributes('Implementation-Title': project.name, 'Implementation-Version': project.version,
-            'MixinConfigs': 'mixins.auramchronos.json')
+            'MixinConfigs': ['mixins.auramchronos.json', *patchNames.collect { "mixins.auramchronos.${it}.json" }].join(','))
     finalizedBy 'reobfJar'
 }
 tasks.named('jarJar') {

@@ -77,6 +77,10 @@ server thread instead. One worker is always kept free of factory work for
 players and the mobs near them. World access, chance rolls, transfers and
 callbacks stay on the server.
 
+Some searches are not moved but avoided. A live index knows who is in each world
+by type and tag, and small patches for other mods ask the cheap question first.
+[Searches that no longer happen](ENGINE.md#searches-that-no-longer-happen) lists them.
+
 ## Author a machine
 
 See the [port guide](https://github.com/AuramMods/Auram/blob/main/docs/CHRONOS_PORTING.md)

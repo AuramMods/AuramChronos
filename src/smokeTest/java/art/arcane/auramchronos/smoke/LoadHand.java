@@ -98,6 +98,17 @@ final class LoadHand extends SimpleChannelInboundHandler<Packet<?>> {
             world.setBlock(pos, Blocks.GLASS.defaultBlockState(), 2);
     }
 
+    /** Stands over a place and leaves it alone. In the full pack mobs hardly move without a player near them. */
+    void visit(ServerLevel world, BlockPos middle) {
+        selectOrigin(player);
+        var perch = middle.above(10);
+        world.setBlock(perch.below(), Blocks.GLASS.defaultBlockState(), 2);
+        // Nothing picks a fight with a player in creative mode.
+        player.setGameMode(GameType.CREATIVE);
+        player.setInvulnerable(true);
+        player.teleportTo(world, perch.getX() + .5, perch.getY(), perch.getZ() + .5, 0, 90);
+    }
+
     /** The pack holds new players in a dimension of their own until they have chosen where to begin. */
     static void selectOrigin(ServerPlayer player) {
         if (!player.level().dimension().location().toString().equals("auram:zero")) return;
