@@ -16,7 +16,6 @@ import net.minecraftforge.registries.ForgeRegistries;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
-import java.util.function.Predicate;
 import java.util.function.Supplier;
 
 /** Two million block reads when a pair of bosses dies, and jars and trinkets that sort everything around them. */
@@ -52,22 +51,15 @@ public final class Terramity {
         return reach;
     }
 
-    /** A fairy jar only does something for players. */
-    public static List<Entity> players(LevelAccessor level, AABB area, Supplier<List<Entity>> original) {
-        return some(() -> {
-            var found = new ArrayList<Entity>();
-            for (var player : level.players()) if (player.getBoundingBox().intersects(area)) found.add(player);
-            return found;
-        }, original, Player.class::isInstance);
-    }
+    /** A fairy jar only does something for players. The game's own search also reaches out of a ship the jar is on. */
+    public static List<Entity> players(LevelAccessor level, AABB area, Supplier<List<Entity>> original) { return only(Player.class, level, area, original); }
 
     /** Two trinkets only do something to living things. */
-    public static List<Entity> living(LevelAccessor level, AABB area, Supplier<List<Entity>> original) {
-        return some(() -> new ArrayList<>(level.getEntitiesOfClass(LivingEntity.class, area, living -> true)), original, LivingEntity.class::isInstance);
-    }
+    public static List<Entity> living(LevelAccessor level, AABB area, Supplier<List<Entity>> original) { return only(LivingEntity.class, level, area, original); }
 
     // The mod sorts by distance afterwards, so only who is in the list matters.
-    private static List<Entity> some(Supplier<List<Entity>> quick, Supplier<List<Entity>> original, Predicate<Entity> wanted) {
-        return Sure.answer(PATCH, quick, original, (few, many) -> new HashSet<>(few).equals(new HashSet<>(many.stream().filter(wanted).toList())));
+    private static List<Entity> only(Class<? extends Entity> kind, LevelAccessor level, AABB area, Supplier<List<Entity>> original) {
+        return Sure.answer(PATCH, () -> new ArrayList<>(level.getEntitiesOfClass(kind, area, any -> true)), original,
+                (few, many) -> new HashSet<>(few).equals(new HashSet<>(many.stream().filter(kind::isInstance).toList())));
     }
 }
