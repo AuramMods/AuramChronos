@@ -61,19 +61,25 @@ made at most once a turn, so someone who gets an effect or puts on gear is
 noticed the turn after.
 
 Measured on December 26, 2026, in the loaded world with one call in eight
-checked against the original. Other programs used about 85% of the Mac, so read
+checked against the original. Other programs used 58 to 85% of the Mac, so read
 the shares and not the milliseconds.
 
-| Per tick | Original, one call | Patched, one call | Calls | Saved |
-| --- | --- | --- | --- | --- |
-| `amendments`, one spot in generated terrain | 112 ms | 0.5 ms | 0.25 | 27 ms |
-| `royalvariations` | 132 µs | 0.1 µs, and 1.4 ms once a turn | 138 | 17 ms |
-| `selectors` | 38 µs | 0.2 µs | 246 | 9 ms |
-| `guardvillagers` | 25 µs | 0.2 µs | 329 | 8 ms |
+| Per tick | Original, one call | Patched, one call | Saved |
+| --- | --- | --- | --- |
+| `royalvariations` | 84 µs | 0.1 µs, and a list once a turn | 10.8 ms |
+| `guardvillagers` | 20 µs | 0.1 µs | 5.5 ms |
+| `selectors` | 20 µs | 0.1 µs | 4.2 ms |
+| `bewitchment` | 1,727 µs | 60 µs | 3.2 ms |
+| `astral_dimension` | 0.9 µs | 0.6 µs | 0.3 ms |
+| `places` | 60 µs | 12 µs | 0.3 ms |
 
-Together that is about 9% of a tick. In a separate run of the full pack, 903
-kinds of mob lived among each other. 3.1 million patched calls gave the same
-answer as the original. An item in a cauldron cost 286 ms a turn there.
+What the others save depends on what stands around. In the full pack an item in a
+cauldron cost 95 ms a turn, a dying Terramity boss 48 ms and a spirit looking for
+its storage 23 ms. All take under a millisecond now. A furnace that holds
+something it cannot smelt went from 1.2 ms a turn to 0.1 ms.
+
+In a separate run of the full pack, 903 kinds of mob lived among each other.
+6.2 million patched calls gave the same answer as the original.
 
 A test world runs the original beside every patched call and compares. A patch
 that disagrees is switched off and named. See the
