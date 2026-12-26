@@ -132,7 +132,7 @@ public final class Routes {
                 return ask.path;
             }
         }
-        var path = new DeferredPath(placeholder(navigator.auramchronos$path(), mob), closest(goal.targets, mob.blockPosition()), PLACEMENTS.get(navigation.getClass()));
+        var path = new DeferredPath(placeholder(navigator.auramchronos$path(), mob), closest(goal.targets, mob.blockPosition()), PLACEMENTS.get(navigation.getClass()), () -> mob.tickCount);
         if (desk.recent.size() == REMEMBERED) desk.recent.remove(0);
         var asking = new Ask(goal, path, mob.blockPosition(), now);
         desk.recent.add(asking);
