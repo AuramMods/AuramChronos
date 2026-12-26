@@ -36,8 +36,9 @@ final class PlacesAround implements Scene {
         if (turn < 20) return null;
         var places = world.getPoiManager();
         var seen = new ArrayList<Object>();
+        // Whoever lives here may claim one of them, so this asks for claimed ones too.
         for (int distance : new int[]{0, 7, 10, 18, 48}) for (var from : List.of(middle, middle.above(17), middle.below(12))) {
-            seen.add(places.findClosest(kind -> kind.is(PoiTypes.FARMER), mine::contains, from, distance, PoiManager.Occupancy.HAS_SPACE).map(pos -> pos.subtract(middle).toShortString()).orElse("none"));
+            seen.add(places.findClosest(kind -> kind.is(PoiTypes.FARMER), mine::contains, from, distance, PoiManager.Occupancy.ANY).map(pos -> pos.subtract(middle).toShortString()).orElse("none"));
             seen.add(places.findAll(kind -> true, mine::contains, from, distance, PoiManager.Occupancy.ANY).map(pos -> pos.subtract(middle).toShortString()).sorted().toList());
         }
         // Agreeing is not enough. All twelve have to be there.

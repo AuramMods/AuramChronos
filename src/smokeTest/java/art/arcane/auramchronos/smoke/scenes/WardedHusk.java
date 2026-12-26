@@ -73,13 +73,13 @@ final class WardedHusk implements Scene {
         for (int index = 0; index < 3; index++) heavy[index] = sigil(world, places[index], "HEAVY");
         int heavier = hit(fall);
         var ruin = sigil(world, at.offset(1, 0, 0), "RUIN");
-        boolean poisoned = husk.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 100));
+        boolean hasted = husk.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SPEED, 100));
         var left = List.of(uses(heavy[0]), uses(heavy[1]), uses(heavy[2]), uses(ruin));
         for (var pos : places) world.setBlock(pos, Blocks.AIR.defaultBlockState(), 2 | 16);
         world.setBlock(at.offset(1, 0, 0), Blocks.AIR.defaultBlockState(), 2 | 16);
-        boolean slowed = husk.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 100));
-        if (heavier <= fallen || !left.equals(List.of(9, 8, 9, 8)) || poisoned || !slowed)
-            throw new AssertionError("A fall took " + fallen + " and then " + heavier + ", uses left " + left + ", slowed " + poisoned + " and then " + slowed);
+        boolean later = husk.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SPEED, 100));
+        if (heavier <= fallen || !left.equals(List.of(9, 8, 9, 8)) || hasted || !later)
+            throw new AssertionError("A fall took " + fallen + " and then " + heavier + ", uses left " + left + ", sped up " + hasted + " and then " + later);
         return "a hit took " + plain + " or nothing, a fall " + fallen + " or " + heavier + ", and the nearer sigils were used";
     }
 }

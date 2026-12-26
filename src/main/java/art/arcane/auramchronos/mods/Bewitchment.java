@@ -4,6 +4,8 @@ import art.arcane.auramchronos.Ground;
 import art.arcane.auramchronos.Patch;
 import com.mojang.logging.LogUtils;
 import net.minecraft.core.BlockPos;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.level.Level;
 import org.jetbrains.annotations.Nullable;
 
@@ -45,22 +47,53 @@ public final class Bewitchment {
         SIGILS = sigils;
     }
 
+    /** How far these searches go. The mod looks for other things too, but not as far. */
+    private static final int REACH = 16;
+    /** Whose damage or effect the server is working out. */
+    @Nullable private static LivingEntity asked;
+
     private Bewitchment() {}
 
+    private static boolean ours(LivingEntity living) { return living.level() instanceof ServerLevel world && world.getServer().isSameThread(); }
+
+    /** Works out a hit or an effect. Any search in it is about this one. */
+    public static <Result> Result about(LivingEntity living, Supplier<Result> original) {
+        return PATCH.on() && ours(living) ? with(living, original) : original.get();
+    }
+
+    private static <Result> Result with(@Nullable LivingEntity living, Supplier<Result> work) {
+        var outer = asked;
+        asked = living;
+        try {
+            return work.get();
+        } finally {
+            asked = outer;
+        }
+    }
+
+    /** Null when the search is about something else. */
+    @Nullable private static Level place(BlockPos origin, int radius) {
+        var living = asked;
+        return living != null && radius == REACH && ours(living) && origin.equals(living.blockPosition()) ? living.level() : null;
+    }
+
     /** The glyphs around that prevent damage. */
-    public static Set<BlockPos> glyphs(Level level, BlockPos origin, int radius, Predicate<BlockPos> wanted, Supplier<Set<BlockPos>> original) {
-        return Sure.answer(PATCH, () -> {
+    public static Set<BlockPos> glyphs(BlockPos origin, int radius, Predicate<BlockPos> wanted, Supplier<Set<BlockPos>> original) {
+        var level = place(origin, radius);
+        return level == null ? original.get() : Sure.answer(PATCH, () -> {
             var glyphs = Ground.all(level, origin.offset(-radius, -radius, -radius), origin.offset(radius, radius, radius), state -> GLYPH.get(state.getBlock().getClass()));
             return glyphs == null ? null : chosen(glyphs, wanted);
         }, original, Set::equals);
     }
 
     /** The nearest sigil of the kind the mod is after. */
-    public static BlockPos sigil(Level level, BlockPos origin, int radius, Predicate<BlockPos> wanted, Supplier<BlockPos> original) {
-        return Sure.answer(PATCH, () -> {
+    public static BlockPos sigil(BlockPos origin, int radius, Predicate<BlockPos> wanted, Supplier<BlockPos> original) {
+        var level = place(origin, radius);
+        return level == null ? original.get() : Sure.answer(PATCH, () -> {
             var places = sigils(level);
             return places == null ? null : Optional.ofNullable(nearest(places, origin, radius, wanted));
-        }, () -> Optional.ofNullable(original.get()), Optional::equals).orElse(null);
+            // The original goes through the other search, which would take this for a question about glyphs.
+        }, () -> with(null, () -> Optional.ofNullable(original.get())), Optional::equals).orElse(null);
     }
 
     @SuppressWarnings("unchecked")
