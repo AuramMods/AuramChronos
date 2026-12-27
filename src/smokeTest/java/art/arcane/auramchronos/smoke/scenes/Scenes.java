@@ -30,6 +30,7 @@ public final class Scenes {
             new Entry("occultism", () -> SpiritWork::new),
             new Entry("ars_nouveau", () -> ArsHelpers::new),
             new Entry("terramity", () -> BossPedestal::new),
+            new Entry("pehkui", () -> InteractionBoxes::new),
             new Entry("astral_dimension", () -> AstralChecks::new));
 
     private Scenes() {}
