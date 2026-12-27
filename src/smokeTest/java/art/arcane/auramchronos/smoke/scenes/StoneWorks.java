@@ -42,23 +42,23 @@ final class StoneWorks implements Scene {
         furnaceOutput = (IItemHandler) furnace.getHandlerFromName("output");
     }
 
-    private static boolean finished(IItemHandler input, IItemHandler output, Item expected) {
+    /** What came out, or null while it is still at work. Which recipe wins depends on the pack, but not on Chronos. */
+    private static Item made(IItemHandler input, IItemHandler output) {
         var untouched = input.getStackInSlot(0);
         if (!untouched.is(Items.STRUCTURE_VOID) || untouched.getCount() != 1) throw new AssertionError("Consumed the structure void");
-        int count = 0;
+        Item made = null;
         for (int slot = 0; slot < output.getSlots(); slot++) {
-            var made = output.getStackInSlot(slot);
-            if (made.isEmpty()) continue;
-            if (!made.is(expected)) throw new AssertionError("Expected " + expected + ", got " + made);
-            count += made.getCount();
+            var stack = output.getStackInSlot(slot);
+            if (stack.isEmpty()) continue;
+            if (made != null || stack.getCount() > 1 || !input.getStackInSlot(1).isEmpty()) throw new AssertionError("Too much came out: " + stack);
+            made = stack.getItem();
         }
-        if (count > 1 || count == 1 && !input.getStackInSlot(1).isEmpty()) throw new AssertionError("Duplicated " + expected);
-        return count == 1;
+        return made;
     }
 
     @Override public String watch(ServerLevel world, BlockPos middle, int turn) {
-        boolean stone = finished(stoneInput, stoneOutput, Items.STONE);
-        boolean brick = finished(furnaceInput, furnaceOutput, Items.BRICK);
-        return stone && brick ? "one stone, one brick and both structure voids untouched" : null;
+        var stone = made(stoneInput, stoneOutput);
+        var fired = made(furnaceInput, furnaceOutput);
+        return stone == null || fired == null ? null : "cobblestone became " + stone + ", clay became " + fired + ", both structure voids untouched";
     }
 }
