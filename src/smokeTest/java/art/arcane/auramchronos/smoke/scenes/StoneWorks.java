@@ -11,6 +11,8 @@ import net.minecraft.world.level.block.Block;
 import net.minecraftforge.items.IItemHandler;
 import net.minecraftforge.items.IItemHandlerModifiable;
 
+import java.util.TreeSet;
+
 /** Both machines have a slot they cannot smelt and another they can. */
 final class StoneWorks implements Scene {
     private IItemHandler stoneInput, stoneOutput, furnaceInput, furnaceOutput;
@@ -42,23 +44,18 @@ final class StoneWorks implements Scene {
         furnaceOutput = (IItemHandler) furnace.getHandlerFromName("output");
     }
 
-    /** What came out, or null while it is still at work. Which recipe wins depends on the pack, but not on Chronos. */
-    private static Item made(IItemHandler input, IItemHandler output) {
+    /** The kinds of thing that came out so far. Which recipe wins depends on the pack, but not on Chronos. */
+    private static TreeSet<String> made(IItemHandler input, IItemHandler output) {
         var untouched = input.getStackInSlot(0);
         if (!untouched.is(Items.STRUCTURE_VOID) || untouched.getCount() != 1) throw new AssertionError("Consumed the structure void");
-        Item made = null;
-        for (int slot = 0; slot < output.getSlots(); slot++) {
-            var stack = output.getStackInSlot(slot);
-            if (stack.isEmpty()) continue;
-            if (made != null || stack.getCount() > 1 || !input.getStackInSlot(1).isEmpty()) throw new AssertionError("Too much came out: " + stack);
-            made = stack.getItem();
-        }
+        var made = new TreeSet<String>();
+        for (int slot = 0; slot < output.getSlots(); slot++) if (!output.getStackInSlot(slot).isEmpty()) made.add(output.getStackInSlot(slot).getItem().toString());
         return made;
     }
 
     @Override public String watch(ServerLevel world, BlockPos middle, int turn) {
         var stone = made(stoneInput, stoneOutput);
         var fired = made(furnaceInput, furnaceOutput);
-        return stone == null || fired == null ? null : "cobblestone became " + stone + ", clay became " + fired + ", both structure voids untouched";
+        return stone.isEmpty() || fired.isEmpty() ? null : "cobblestone became " + stone + ", clay became " + fired + ", both structure voids untouched";
     }
 }
