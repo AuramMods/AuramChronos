@@ -37,8 +37,13 @@ public final class Bearers {
         return WORLDS.computeIfAbsent(world, ignored -> new IdentityHashMap<>()).computeIfAbsent(mark, ignored -> new Bearers(patch, has));
     }
 
+    @FunctionalInterface
+    interface Range {
+        boolean includes(Entity asker, LivingEntity bearer, double reach);
+    }
+
     /** Whether it is certain that nobody in range has it. False when it is not, or when a list is not worth making. */
-    boolean nobody(int now, Iterable<? extends Entity> everybody, Entity asker, double range) {
+    boolean nobody(int now, Iterable<? extends Entity> everybody, Entity asker, double range, Range within) {
         if (turn != now) {
             askedBefore = turn == now - 1 ? asked : 0;
             turn = now;
@@ -52,7 +57,7 @@ public final class Bearers {
             list(everybody);
             if (Patch.EVERY > 0) patch.shared(System.nanoTime() - start);
         }
-        for (var bearer : found) if (bearer != asker && bearer.distanceToSqr(asker) <= range * range) return false;
+        for (var bearer : found) if (bearer != asker && within.includes(asker, bearer, range)) return false;
         return true;
     }
 
