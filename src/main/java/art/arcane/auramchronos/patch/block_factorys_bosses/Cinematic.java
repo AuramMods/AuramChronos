@@ -21,6 +21,6 @@ abstract class Cinematic {
             target = "Lnet/minecraft/world/level/LevelAccessor;getEntitiesOfClass(Ljava/lang/Class;Lnet/minecraft/world/phys/AABB;Ljava/util/function/Predicate;)Ljava/util/List;"))
     private static List<Entity> auramchronos$bosses(LevelAccessor level, Class<Entity> type, AABB area, Predicate<Entity> filter,
                                                     Operation<List<Entity>> original) {
-        return BossesRise.entities(level, type, area, filter, () -> original.call(level, type, area, filter));
+        return BossesRise.around(level, area, () -> original.call(level, type, area, filter));
     }
 }

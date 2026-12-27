@@ -35,7 +35,6 @@ public final class Roster {
     static Roster of(Level level) {
         if (!(level instanceof ServerLevel world)) return null;
         var roster = ((Holder) world).auramchronos$roster();
-        if (roster.owner == null && world.getServer().isSameThread()) roster.owner = Thread.currentThread();
         return roster.owner == Thread.currentThread() ? roster : null;
     }
 
@@ -121,20 +120,6 @@ public final class Roster {
             if (alike.size() > FEW) return false;
             for (var entity : alike.values()) if (entity.getBoundingBox().intersects(area)) return false;
         }
-        return true;
-    }
-
-    /** Whether no loaded entity is an instance of any of these classes, including a subclass. */
-    public static boolean nobody(Level level, Class<?>... kinds) {
-        var roster = of(level);
-        if (roster == null) return false;
-        for (var alike : roster.types.values()) if (!nobody(alike.values(), kinds)) return false;
-        return true;
-    }
-
-    /** Class matching shared by the live roster and tests that do not need game registries. */
-    public static boolean nobody(Iterable<?> entities, Class<?>... kinds) {
-        for (var entity : entities) for (var kind : kinds) if (kind.isInstance(entity)) return false;
         return true;
     }
 }
