@@ -25,11 +25,15 @@ public final class Scenes {
             new Entry("guardvillagers", () -> VillageHelp::new),
             new Entry("guardvillagers", () -> VillageDefence::new),
             new Entry("amendments", () -> CauldronReaction::new),
+            new Entry("dreamtinker", () -> GoldenFace::new),
             new Entry("twilightforest", () -> NagaCharge::new),
             new Entry("twilightforest", () -> RedcapTnt::new),
             new Entry("occultism", () -> SpiritWork::new),
+            new Entry("industrialforegoing", () -> StoneWorks::new),
+            new Entry("incendium", () -> CastleStands::new),
             new Entry("ars_nouveau", () -> ArsHelpers::new),
             new Entry("terramity", () -> BossPedestal::new),
+            new Entry("block_factorys_bosses", () -> YetiEntrance::new),
             new Entry("astral_dimension", () -> AstralChecks::new));
 
     private Scenes() {}

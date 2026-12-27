@@ -53,13 +53,14 @@ final class AstralChecks implements Scene {
             husk.setTarget(player);
             turns = husk.tickCount;
         }
-        if (turn < 80) return null;
-        boolean weak = husk.hasEffect(MobEffects.WEAKNESS);
-        var target = husk.getTarget();
-        // This failed twice on a Mac that was swamped, with Chronos off.
-        var state = " in " + (husk.tickCount - turns) + " turns, player with " + player.getItemBySlot(EquipmentSlot.HEAD) + " and " + player.getActiveEffects() + ", husk with " + husk.getActiveEffects();
+        if (turn <= 60) return null;
+        // TT20 lets effects run by the clock when the server lags, so on a busy Mac the weakness comes and goes. Look every turn.
+        if (!husk.hasEffect(MobEffects.WEAKNESS)) {
+            if (turn < 100) return null;
+            throw new AssertionError("The helmet did nothing to a husk after " + husk.getTarget() + " in " + (husk.tickCount - turns) + " turns, player with "
+                    + player.getItemBySlot(EquipmentSlot.HEAD) + " and " + player.getActiveEffects() + ", husk with " + husk.getActiveEffects());
+        }
         player.setItemSlot(EquipmentSlot.HEAD, ItemStack.EMPTY);
-        if (!weak) throw new AssertionError("The helmet did nothing to a husk after " + target + state);
         return "only the cow beside the cactus burned, and the helmet worked";
     }
 }

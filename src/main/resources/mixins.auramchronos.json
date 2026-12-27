@@ -85,6 +85,7 @@
     "minecraft.ChronosPiston",
     "minecraft.ChronosPosition",
     "minecraft.ChronosTracking",
+    "minecraft.ChronosWatchRange",
     "minecraft.ChronosPlayerDemand",
     "minecraft.ChronosPlayerMode",
     "minecraft.ChronosTransientTickers",

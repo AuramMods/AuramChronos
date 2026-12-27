@@ -52,6 +52,10 @@ These run on the server thread and only cut work out. Each has a name in
 | `ars_nouveau` | Starbuncles, whirlisprigs and machines that take source | Read every block around them | Goes to the berries, plants and jars |
 | `terramity` | A dying pair of bosses, fairy jars and two trinkets | Read two million blocks for a pedestal. Sorted everything around, then used only the players or the living | Reads as far as the furthest pedestal, and asks only for those |
 | `twilightforest` | Every idle redcap | Read 4,913 blocks for TNT | Asks whether the ground holds any |
+| `dreamtinker` | Every mob that sets or confirms a target | Read six slots of gear off everyone in range, for one rare modifier | Lists once a turn who has it, as soon as a few mobs ask |
+| `block_factorys_bosses` | Every player, every turn | Sorted everything within 16 blocks, then asked for four bosses | Asks whether one of the four is near |
+| `titanium` | Industrial Foregoing's machines | Copied every recipe of a kind on each call, and searched the copy for each slot | Hands out one list until recipes change, and tries only the recipes that take the item |
+| `riders` | Everything near a player who moves | Went through the riders and their riders to see how far away it is visible | Does so only for those that carry somebody |
 
 A chunk section knows which kinds of block it has. `Ground` skips the sections
 without the wanted one, so an area with none costs a few lookups.
@@ -78,8 +82,13 @@ cauldron cost 95 ms a turn, a dying Terramity boss 48 ms and a spirit looking fo
 its storage 23 ms. All take under a millisecond now. A furnace that holds
 something it cannot smelt went from 1.2 ms a turn to 0.1 ms.
 
+The last four came with 1.0.9 on December 27. The Mac was swamped, so only shares of the
+server thread mean anything. Dreamtinker went from 3.9% to 0.2% and Bosses' Rises
+from 0.8% to 0.1%. In the full pack a call for Titanium's recipes went from 195 µs
+to 10. Empty rider lists were 0.8% of the thread before.
+
 In a separate run of the full pack, 903 kinds of mob lived among each other.
-6.2 million patched calls gave the same answer as the original.
+6.2 million patched calls gave the same answer as the original. With 1.0.9 it was 5.2 million.
 
 A test world runs the original beside every patched call and compares. A patch
 that disagrees is switched off and named. See the
@@ -88,18 +97,19 @@ for adding one.
 
 ### What still runs on the server thread
 
-Shares of server thread time in the loaded world with Chronos on, full pack,
-December 24, 2026. Rows overlap where one mod's work happens inside another's.
-Datapack functions were measured again with 1.0.6 on December 26. Royal
-Variations, Amendments and Guard Villagers left this table then.
+Shares of server thread time in the loaded world with Chronos 1.0.9 and AuramAdapt
+3.0.16, full pack, December 27, 2026. One run on a swamped Mac, so take them as a
+rough order. Rows overlap where one mod's work happens inside another's.
 
 | Share | Work | Why it is still there |
 | --- | --- | --- |
-| 5% | Datapack functions that run every tick. It was 13% before 1.0.6. | Commands change the world as they go |
-| 13% | Movement and collision of mobs and dropped items | Has to see the live world in order |
-| 12% | Melee hits, with damage hooks from Adapt and Bewitchment | Each hook may change the result |
-| 7% | Breaking blocks for four players, with Adapt, Cubism and pneumatic drill hooks | This is the play that Chronos protects |
-| 3% | Machines and pipes of every kind together | Energy, transfers and chance rolls |
+| 14% | Movement and collision of mobs and dropped items | Has to see the live world in order |
+| 12% | Breaking blocks, with Adapt, Cubism and pneumatic drill hooks. It was 15% before. | This is the play that Chronos protects |
+| 8% | Pehkui's sizes, about half of it in area searches | Pehkui forgets its answer every turn. A shortcut was tried and saved nothing. |
+| 6% | Melee hits, with damage hooks. It was 10% before. | Each hook may change the result |
+| 5% | Machines and pipes of every kind together | Energy, transfers and chance rolls |
+| 3% | Datapack functions that run every tick. They were 6% before the pack's Incendium fix. | Commands change the world as they go |
+| 3% | About 100 small listeners that hear every turn of every mob | Few can be ruled out by the kind of mob |
 
 XNet item channels were ported twice and removed. XNet already skips full
 inventories within a pass, so copying them cost the server as much as asking.
