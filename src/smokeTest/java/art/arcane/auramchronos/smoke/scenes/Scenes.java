@@ -28,6 +28,7 @@ public final class Scenes {
             new Entry("twilightforest", () -> NagaCharge::new),
             new Entry("twilightforest", () -> RedcapTnt::new),
             new Entry("occultism", () -> SpiritWork::new),
+            new Entry("industrialforegoing", () -> StoneWorks::new),
             new Entry("ars_nouveau", () -> ArsHelpers::new),
             new Entry("terramity", () -> BossPedestal::new),
             new Entry("astral_dimension", () -> AstralChecks::new));
