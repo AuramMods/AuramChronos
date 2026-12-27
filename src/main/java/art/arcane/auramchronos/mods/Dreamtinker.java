@@ -16,6 +16,7 @@ import java.util.function.Supplier;
 public final class Dreamtinker {
     private static final Patch PATCH = Patch.named("dreamtinker");
     private static final EquipmentSlot[] SLOTS = EquipmentSlot.values();
+    private static final double SPARE = 16;
 
     private Dreamtinker() {}
 
@@ -23,7 +24,8 @@ public final class Dreamtinker {
         if (!PATCH.on()) return original.get();
         double radius = mob.getAttributeValue(Attributes.FOLLOW_RANGE);
         if (!(radius > 0)) return original.get();
-        return Rare.find(PATCH, mob, radius, (asker, bearer, reach) -> inBox(asker.getBoundingBox(), reach, bearer.getBoundingBox()),
+        // Pehkui lets a search meet a larger box than the one a mob walks with, so leave room for that.
+        return Rare.find(PATCH, mob, radius + SPARE, (asker, bearer, reach) -> inBox(asker.getBoundingBox(), reach, bearer.getBoundingBox()),
                 PATCH, Dreamtinker::faced, original);
     }
 
