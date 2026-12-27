@@ -22,14 +22,18 @@ import java.util.List;
 final class GoldenFace implements Scene {
     private static final int HALF = 20;
     private record Group(Mob cow, Mob villager, List<Mob> husks) {
-        void check(boolean wearing, int turn) {
-            var expected = wearing ? villager : cow;
+        /** How many went for the villager. Dreamtinker only counts a wearer the mob can see and may attack. */
+        int check(boolean wearing, int turn) {
+            int drawn = 0;
             for (var husk : husks) {
+                boolean draws = wearing && husk.canAttack(villager) && husk.hasLineOfSight(villager);
+                var expected = draws ? villager : cow;
                 husk.setTarget(null);
                 husk.setTarget(cow);
-                if (husk.getTarget() != expected) throw new AssertionError(husk + " chose " + husk.getTarget() + " instead of " + expected
-                        + " in turn " + turn + ", allowed " + husk.canAttack(villager) + ", in sight " + husk.hasLineOfSight(villager) + ", on the head " + villager.getItemBySlot(EquipmentSlot.HEAD).getTag());
+                if (husk.getTarget() != expected) throw new AssertionError(husk + " chose " + husk.getTarget() + " instead of " + expected + " in turn " + turn);
+                if (draws) drawn++;
             }
+            return drawn;
         }
     }
 
@@ -68,7 +72,7 @@ final class GoldenFace implements Scene {
         return new Group(cow, villager, husks);
     }
 
-    private int start = -1;
+    private int start = -1, drawn;
 
     @Override public String watch(ServerLevel world, BlockPos middle, int now) {
         // Whoever was just put down is not found by any search until its chunk is ready.
@@ -78,11 +82,12 @@ final class GoldenFace implements Scene {
             start = now;
         }
         int turn = now - start;
-        always.check(true, turn);
-        later.check(turn >= HALF, turn);
-        never.check(false, turn);
+        drawn += always.check(true, turn) + later.check(turn >= HALF, turn) + never.check(false, turn);
         // Put it on after this turn's searches. The very next turn must include the new wearer.
         if (turn == HALF - 1) later.villager.setItemSlot(EquipmentSlot.HEAD, helmet);
-        return turn + 1 < HALF * 2 ? null : "24 husks chose the cow until a golden face was in their box";
+        if (turn + 1 < HALF * 2) return null;
+        // Eight husks for all of it and eight for half of it, less the few turns in which one looked the other way.
+        if (drawn < 8 * HALF * 5 / 2) throw new AssertionError("Only " + drawn + " times was anybody drawn by a golden face");
+        return "24 husks chose the cow until a golden face was in their box";
     }
 }
