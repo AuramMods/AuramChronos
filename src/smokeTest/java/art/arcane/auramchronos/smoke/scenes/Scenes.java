@@ -33,6 +33,7 @@ public final class Scenes {
             new Entry("incendium", () -> CastleStands::new),
             new Entry("ars_nouveau", () -> ArsHelpers::new),
             new Entry("terramity", () -> BossPedestal::new),
+            new Entry("block_factorys_bosses", () -> BossesRiseCinematic::new),
             new Entry("pehkui", () -> InteractionBoxes::new),
             new Entry("astral_dimension", () -> AstralChecks::new));
 
