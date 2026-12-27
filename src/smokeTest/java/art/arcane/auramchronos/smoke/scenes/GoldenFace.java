@@ -10,8 +10,10 @@ import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.item.ItemStack;
 import org.dreamtinker.dreamtinker.tools.DreamtinkerModifiers;
-import slimeknights.tconstruct.library.tools.helper.ToolBuildHandler;
 import slimeknights.tconstruct.library.tools.item.IModifiable;
+import slimeknights.tconstruct.library.tools.nbt.MaterialNBT;
+import slimeknights.tconstruct.library.tools.nbt.ToolStack;
+import slimeknights.tconstruct.tools.data.material.MaterialIds;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -20,12 +22,13 @@ import java.util.List;
 final class GoldenFace implements Scene {
     private static final int HALF = 20;
     private record Group(Mob cow, Mob villager, List<Mob> husks) {
-        void check(boolean wearing) {
+        void check(boolean wearing, int turn) {
             var expected = wearing ? villager : cow;
             for (var husk : husks) {
                 husk.setTarget(null);
                 husk.setTarget(cow);
-                if (husk.getTarget() != expected) throw new AssertionError(husk + " chose " + husk.getTarget() + " instead of " + expected);
+                if (husk.getTarget() != expected) throw new AssertionError(husk + " chose " + husk.getTarget() + " instead of " + expected
+                        + " in turn " + turn + ", allowed " + husk.canAttack(villager) + ", in sight " + husk.hasLineOfSight(villager) + ", on the head " + villager.getItemBySlot(EquipmentSlot.HEAD).getTag());
             }
         }
     }
@@ -41,7 +44,8 @@ final class GoldenFace implements Scene {
         later = group(world, middle);
         never = group(world, middle.east(12));
         var item = (IModifiable) BuiltInRegistries.ITEM.get(ResourceLocation.fromNamespaceAndPath("tconstruct", "plate_helmet"));
-        var tool = ToolBuildHandler.buildToolRandomMaterials(item, world.random);
+        // Random materials bring traits of their own, and some of those decide who is attacked.
+        var tool = ToolStack.createTool(item.asItem(), item.getToolDefinition(), MaterialNBT.builder().add(MaterialIds.iron).add(MaterialIds.iron).build());
         tool.addModifier(DreamtinkerModifiers.Ids.golden_face, 1);
         helmet = tool.createStack();
         always.villager.setItemSlot(EquipmentSlot.HEAD, helmet.copy());
@@ -64,10 +68,19 @@ final class GoldenFace implements Scene {
         return new Group(cow, villager, husks);
     }
 
-    @Override public String watch(ServerLevel world, BlockPos middle, int turn) {
-        always.check(true);
-        later.check(turn >= HALF);
-        never.check(false);
+    private int start = -1;
+
+    @Override public String watch(ServerLevel world, BlockPos middle, int now) {
+        // Whoever was just put down is not found by any search until its chunk is ready.
+        if (start < 0) {
+            for (var group : List.of(always, later, never))
+                if (!world.getEntitiesOfClass(Mob.class, group.villager.getBoundingBox()).contains(group.villager)) return null;
+            start = now;
+        }
+        int turn = now - start;
+        always.check(true, turn);
+        later.check(turn >= HALF, turn);
+        never.check(false, turn);
         // Put it on after this turn's searches. The very next turn must include the new wearer.
         if (turn == HALF - 1) later.villager.setItemSlot(EquipmentSlot.HEAD, helmet);
         return turn + 1 < HALF * 2 ? null : "24 husks chose the cow until a golden face was in their box";
